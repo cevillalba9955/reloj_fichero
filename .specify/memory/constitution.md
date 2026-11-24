@@ -1,18 +1,35 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 1.1.0 → 1.2.0
-Modified principles: none
-Added sections:
-  - VI. Persistencia por Niveles: Estado Operativo en Archivo, Liquidación en Oracle
+Version change: 1.2.0 → 2.0.0 (MAJOR: se invierte el Principio VI vigente)
+Origen: issue #44 "repositorio Oracle" (feature 044-repositorio-oracle).
+Modified principles:
+  - II. Repositorio de Datos Oracle Aislado → amplía el alcance: además del padrón de RRHH (solo lectura),
+    cubre el esquema propio `db_empleados` (lectura/escritura) con packages PL/SQL; el SQL y las
+    llamadas a packages siguen confinados a `src/db/`.
+  - IV. Test-First en Capas Críticas → los packages PL/SQL y los adaptadores Oracle entran en la capa
+    crítica; se prueban contra una base real (scripts `probar-pkg-*`).
+  - VI. "Persistencia por Niveles: Estado Operativo en Archivo, Liquidación en Oracle" →
+    "Persistencia Total en Oracle (esquema `db_empleados`)". Reemplaza el modelo de dos niveles:
+    el estado operativo YA NO vive en archivos JSON.
+Added sections: none
 Modified sections:
-  - Stack Tecnológico y Restricciones (bullet "Persistencia": reescrito al modelo de dos niveles)
-Removed sections: none
+  - Stack Tecnológico y Restricciones (bullet "Persistencia" y nuevo "Despliegue de base de datos")
+  - Flujo de Desarrollo y Revisión (PR que toca DDL/packages)
+Removed sections: none (se eliminan la regla "no requiere base de datos" y la de "escritura en Oracle
+  solo al cierre").
+Consecuencias asumidas:
+  - El servicio de fichadas y la web dependen de que Oracle esté disponible (ver VI, "Indisponibilidad").
+  - Migración de los datos existentes de `data/` y `config/` mediante script idempotente.
 Templates requiring updates:
   - .specify/templates/plan-template.md ✅ no change needed (Constitution Check gate is derived dynamically from this file)
   - .specify/templates/spec-template.md ✅ no change needed (no persistence-specific references)
   - .specify/templates/tasks-template.md ✅ no change needed (no persistence-specific references)
   - .specify/templates/checklist-template.md ✅ no change needed (no persistence-specific references)
+Docs con referencias obsoletas (se corrigen al implementar la feature 044, no en esta enmienda):
+  - docs/presentismo.md (§ informe de cierre: "no se escribe nada en Oracle (Principio VI)")
+  - docs/despliegue-linux.md (§8: "opera solo sobre los archivos JSON locales del dominio")
+  - .env.example (PRESENTISMO_REPO_DIR y demás rutas de archivos)
 Follow-up TODOs: none
 -->
 
@@ -33,13 +50,15 @@ que permite testear, reemplazar o escalar cada capa (UI, servicios, drivers)
 sin que un cambio en una rompa las otras.
 
 ### II. Repositorio de Datos Oracle Aislado
-Todo acceso a la base de datos Oracle (consulta de fichajes, personal, etc.)
-DEBE pasar por una capa de repositorio/DAO dedicada. Ninguna sentencia SQL
-cruda se escribe fuera de esa capa. Las credenciales y cadenas de conexión se
-gestionan vía variables de entorno o un gestor de secretos; nunca se
-hardcodean ni se versionan en el repositorio. El acceso se otorga con el
-mínimo privilegio necesario (solo lectura salvo que una operación requiera
-escritura explícita).
+Todo acceso a la base de datos Oracle (padrón de RRHH, estado y registros propios
+del sistema, etc.) DEBE pasar por una capa de repositorio/DAO dedicada
+(`src/db/`). Ninguna sentencia SQL cruda ni llamada a un package PL/SQL se
+escribe fuera de esa capa. Las credenciales y cadenas de conexión se gestionan
+vía variables de entorno o un gestor de secretos; nunca se hardcodean ni se
+versionan en el repositorio. El acceso se otorga con el mínimo privilegio
+necesario: el **padrón de RRHH** se accede siempre con un usuario/vista de **solo
+lectura**; la **escritura** ocurre únicamente contra el esquema propio
+`db_empleados` (Principio VI), con credenciales propias distintas de las de RRHH.
 
 **Rationale**: aislar el acceso a datos permite testear con mocks, auditar
 qué se consulta contra el sistema de la empresa, y evita fugas de
@@ -68,10 +87,12 @@ conocimiento adquirido para el equipo, en vez de que viva solo en la memoria
 de quien lo investigó.
 
 ### IV. Test-First en Capas Críticas (Protocolo y Datos)
-Antes de implementar el parser/driver del protocolo RS956 o cualquier
-método del repositorio Oracle, se DEBEN escribir tests (unitarios y de
-contrato) usando capturas de tráfico real o fixtures de datos como base;
-ciclo Red-Green-Refactor obligatorio en estas dos capas. La UI puede seguir
+Antes de implementar el parser/driver del protocolo RS956, cualquier
+método del repositorio Oracle o cualquier package PL/SQL de `db_empleados`, se
+DEBEN escribir tests (unitarios y de contrato) usando capturas de tráfico real o
+fixtures de datos como base; ciclo Red-Green-Refactor obligatorio en estas dos
+capas. Los packages PL/SQL se prueban además contra una base Oracle real
+(scripts `scripts/probar-pkg-*.js`), no solo contra fakes. La UI puede seguir
 un enfoque de testing más flexible, pero los flujos de fichaje (marcado de
 entrada/salida y su reflejo en Oracle) DEBEN tener cobertura end-to-end.
 
@@ -94,38 +115,58 @@ seguro.
 legal/regulatorio; a la vez, el protocolo no documentado exige trazabilidad
 suficiente para depurar fallos sin comprometer la privacidad de las personas.
 
-### VI. Persistencia por Niveles: Estado Operativo en Archivo, Liquidación en Oracle
+### VI. Persistencia Total en Oracle (esquema `db_empleados`)
 
-El sistema separa dos niveles de persistencia según el ciclo de vida del dato:
+TODO el almacenamiento del sistema vive en un **esquema Oracle propio y dedicado,
+`db_empleados`**, creado y administrado por este sistema, distinto del
+usuario/vista de solo lectura del padrón de RRHH y con credenciales propias de
+escritura. Los archivos JSON locales dejan de ser fuente de verdad y se
+**reemplazan**. Quedan en la base:
 
-- **Estado operativo (primera instancia)**: el estado de trabajo del servicio de
-  presentismo —calendarios del mes y reclasificaciones, correcciones manuales, pausas y
-  todo dato en curso mientras el período está abierto— se persiste en **archivos JSON
-  locales por período**, detrás de la capa de repositorio (puerto). Es la persistencia que
-  sostiene el funcionamiento del servicio; no requiere base de datos.
-- **Registro de liquidación (al cierre del período)**: al **cerrar un período de
-  liquidación** se persiste en un **esquema Oracle propio y nuevo** —creado y administrado
-  por este sistema, distinto del usuario/vista de solo lectura del padrón de RRHH—
-  **únicamente la información requerida para la liquidación de salarios** (por ejemplo,
-  horas trabajadas por período por empleado). Ese registro es la fuente autoritativa para
-  nómina.
+- el estado por período (calendario y reclasificaciones, correcciones, pausas,
+  justificaciones, informe de cierre) y las fichadas (incluido el `rawHex`, el frame
+  de 20 bytes del protocolo, nunca datos biométricos);
+- el snapshot del padrón y los datos por legajo (vacaciones: saldo, movimientos,
+  asignaciones);
+- la configuración funcional (categorías y modalidades, motivos de ausencia,
+  configuración de vacaciones), los roles y los parámetros editables del servicio.
+
+Formas de trabajo (adoptadas del proyecto vickyart):
+- **Tablas** `TM_*` del esquema propio; **packages PL/SQL** `PKG_*` de **solo
+  persistencia y lectura**: sin reglas de negocio ni cálculo (esas viven en el
+  dominio JS).
+- **Concurrencia optimista** con token `updated_at` mantenido por trigger; los
+  errores de los packages usan códigos `-200xx` que el repositorio traduce a errores
+  tipados / HTTP; las operaciones de varias filas son todo o nada (`SAVEPOINT`).
+- **DDL** de estado final en `db/ddl/` (puede empezar con `DROP TABLE`: solo para
+  instalación desde cero); un cambio sobre tablas ya desplegadas es una
+  **migración incremental** numerada e idempotente en `deploy/db/migraciones/`, sin
+  `DROP TABLE` ni pérdida de datos sin respaldo documentado.
+- **Acceso** con `node-oracledb` directo desde el backend Node (sin ORDS), detrás de
+  los puertos del dominio (`PresentismoRepository`, `VacacionesRepository`, archivo de
+  fichadas, etc.). Cambiar el almacenamiento no toca el dominio.
 
 Reglas:
-- La escritura en Oracle ocurre **solo al cierre** y **solo** con los datos de liquidación;
-  nunca se vuelca el detalle operativo completo (minimización, Principio V). Es la única
-  escritura en Oracle prevista y constituye la excepción de "escritura explícita" del
-  Principio II, con credenciales y esquema propios de escritura, jamás sobre el
-  usuario/vista de RRHH.
-- Todo SQL contra ese esquema vive en la capa de repositorio (`src/db/`), igual que el
-  acceso de solo lectura al padrón (Principio II).
-- Cambiar el almacenamiento operativo (p. ej. archivo → otra base) se hace a través del
-  puerto, sin tocar el dominio.
+- **Excepción de arranque**: usuario, contraseña y cadena de conexión de Oracle, y
+  los puertos/rutas necesarios para arrancar los procesos, permanecen en variables de
+  entorno; no pueden residir en la base a la que sirven.
+- **Indisponibilidad de Oracle**: el servicio de fichadas NO DEBE perder fichadas por
+  una caída de la base. Como el reloj conserva en memoria lo no borrado, un ciclo cuya
+  persistencia falla se registra como error y NO borra la memoria del reloj; el
+  siguiente ciclo reintenta (la deduplicación por `rawHex` hace el reintento
+  idempotente). La web responde con error explícito (no con datos viejos).
+- **Migración de datos existentes**: los archivos de `data/` y `config/` se importan
+  con un script idempotente (re-ejecutable sin duplicar), antes de retirar los
+  adaptadores de archivo.
+- Minimización (Principio V): se persiste solo lo que el sistema necesita; los logs
+  no incluyen credenciales ni datos biométricos.
 
-**Rationale**: separar el estado de trabajo (volátil, editable, de alto detalle) del
-registro de liquidación (autoritativo, mínimo y duradero) mantiene el servicio simple y sin
-dependencias mientras opera, y reserva la base corporativa Oracle para el dato que
-efectivamente alimenta la nómina. Minimiza la superficie de datos sensibles en la base
-central y preserva el aislamiento del repositorio.
+**Rationale**: concentrar el estado en una base transaccional elimina la
+corrupción y el desorden de archivos sueltos, habilita concurrencia segura entre el
+servicio de fichadas y la web, respaldo y auditoría centralizados, y es consistente con el
+resto de los sistemas de la empresa (vickyart). El costo asumido es la dependencia
+de la disponibilidad de Oracle, mitigada por la regla de no borrar la memoria del
+reloj ante fallos.
 
 ## Stack Tecnológico y Restricciones
 
@@ -134,10 +175,13 @@ central y preserva el aislamiento del repositorio.
   de hablar el protocolo propietario del RS956 y exponer una API estable
   hacia el frontend; el frontend nunca abre la conexión al reloj
   directamente.
-- **Persistencia** (dos niveles, Principio VI): estado operativo del servicio en
-  **archivos JSON locales por período**; y un **esquema Oracle propio** donde, al cierre de
-  cada período, se almacena solo la información de liquidación (p. ej. horas trabajadas por
-  período por empleado). El padrón de RRHH se accede por separado, solo lectura (Principio II).
+- **Persistencia** (Principio VI): todo el almacenamiento en el esquema Oracle propio
+  `db_empleados` (tablas `TM_*`, packages `PKG_*` de solo persistencia), accedido con
+  `node-oracledb` desde `src/db/`. El padrón de RRHH se accede por separado, solo
+  lectura (Principio II). Sin archivos JSON como fuente de verdad.
+- **Despliegue de base de datos**: scripts en `deploy/db/` (`00` esquema y grants, `01`
+  instalación inicial, `02` actualizar código/packages, migraciones numeradas en
+  `deploy/db/migraciones/`); cuando un cambio toca la web y la base, **la base primero**.
 - **Versionado del protocolo**: el adaptador del RS956 y sus fixtures de
   tráfico se versionan junto con el código; cualquier cambio de
   interpretación del protocolo se documenta en un changelog propio del
@@ -148,8 +192,11 @@ central y preserva el aislamiento del repositorio.
 - Toda PR que modifique el adaptador del protocolo RS956 requiere revisión de
   al menos una persona familiarizada con la documentación del protocolo
   existente.
-- Toda PR que modifique la capa de repositorio Oracle requiere verificar que
-  no haya SQL fuera de esa capa ni credenciales hardcodeadas.
+- Toda PR que modifique la capa de repositorio Oracle, el DDL o un package PL/SQL
+  requiere verificar que no haya SQL fuera de `src/db/`, que no haya credenciales
+  hardcodeadas, que no entró lógica de negocio a los packages, y que se compiló y
+  probó contra una base Oracle real (no solo con fakes). La PR indica si el despliegue
+  exige una migración y el orden respecto de `02_actualizar_codigo.sql`.
 - Nuevas capturas de tráfico usadas para ampliar o corregir el protocolo se
   agregan como fixtures versionados junto con los tests que las ejercitan.
 - Los flujos críticos (marcado de fichaje, sincronización con Oracle) no se
@@ -202,4 +249,4 @@ explícitamente (ver `Complexity Tracking` en el plan) o rechazarse. La guía
 operativa de desarrollo en tiempo de ejecución (si existe un `README.md` o
 `CLAUDE.md` en el repositorio) debe mantenerse alineada con estos principios.
 
-**Version**: 1.2.0 | **Ratified**: 2026-07-02 | **Last Amended**: 2026-07-12
+**Version**: 2.0.0 | **Ratified**: 2026-07-02 | **Last Amended**: 2026-11-24
