@@ -10,7 +10,9 @@ Las rutas, métodos y cuerpos existentes **no cambian** salvo lo listado acá. R
 | 409 | `CONFLICTO_CONCURRENCIA` | el registro cambió desde que se cargó (token vencido) |
 | 412 | `TOKEN_REQUERIDO` | falta el token en un `PUT` de configuración cuando la fila ya existe |
 
-El mensaje de 503 no revela usuario, contraseña ni cadena de conexión.
+El mensaje de 503 es siempre "No se puede conectar con la base de datos. Reintentá en unos minutos." y no revela usuario, contraseña ni cadena de conexión.
+
+**Implementado (US3)**: el router (`src/web/api/router.js`) corre cada request en un contexto (`src/db/contexto-solicitud.js`); el pool registra el primer error de base y el router lo informa como 503/409/412 **aunque un handler lo haya envuelto** en su propio 400 (los handlers convierten todo error en un código de su endpoint). Si el handler traga el error y termina bien (p. ej. nombres de empleados, mejor esfuerzo), la respuesta no cambia. **El frontend no necesita cambios para el 503**: todos los clientes ya muestran `error.mensaje`.
 
 ## Página Configuración (todo requiere `configurador`, sin cambios)
 

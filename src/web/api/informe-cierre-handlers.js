@@ -1,14 +1,8 @@
-import { join } from 'node:path';
 import { ApiError } from './router.js';
 import { exigirRol } from '../acl/autorizacion.js';
 import { parsePeriodoId } from './periodo-id.js';
 import { construirVistaInformeCierre } from '../view-model.js';
 import { primeraQuincenaTerminada } from '../../presentismo/domain/periodo-liquidacion.js';
-import { rutaCarpetaPeriodo, ARCHIVO_PADRON } from '../../presentismo/domain/periodo-storage.js';
-import {
-  leerSnapshotPadron,
-  createFilePadronCategoryProvider,
-} from '../../presentismo/adapters/file-padron-category-provider.js';
 import { createCalcularPresentismoService } from '../../presentismo/service/calcular-presentismo-service.js';
 
 // 018-informe-cierre-periodo — Handlers de la API del informe de cierre.
@@ -18,12 +12,11 @@ import { createCalcularPresentismoService } from '../../presentismo/service/calc
 // (calendario-handlers.js, ruta `cerrar`). NO escribe en Oracle (Principio VI).
 // Ver specs/018-informe-cierre-periodo/contracts/web-api.md.
 
-// Universo de empleados del período (FR-005): el snapshot `P<periodo>/padron.json`,
-// NO el padrón vigente. Exportado para que calendario-handlers.js reutilice la
-// misma resolución en la emisión automática al cerrar.
-export function legajosYNombresDelPeriodo(ctx, periodoMes) {
-  const filePath = join(rutaCarpetaPeriodo(ctx.repoDir, periodoMes), ARCHIVO_PADRON);
-  const empleados = leerSnapshotPadron({ filePath });
+// Universo de empleados del período (FR-005): el snapshot del padrón DE ESE período (archivo
+// `P<periodo>/padron.json` u Oracle, vía `ctx.padron`), NO el padrón vigente. Exportado para que
+// calendario-handlers.js reutilice la misma resolución en la emisión automática al cerrar.
+export async function legajosYNombresDelPeriodo(ctx, periodoMes) {
+  const empleados = await ctx.padron.leerSnapshot(periodoMes);
   return {
     legajos: empleados.map((e) => e.legajo),
     nombres: new Map(empleados.map((e) => [e.legajo, e.nombre ?? null])),
@@ -41,7 +34,7 @@ export function servicioDelPeriodo(ctx, periodoMes) {
     categoriasConfig: ctx.categoriasConfig,
     logger: ctx.logger,
     fichadasProvider: ctx.fichadasProvider,
-    categoryProvider: createFilePadronCategoryProvider({ repoDir: ctx.repoDir, periodo: periodoMes }),
+    categoryProvider: ctx.padron.categoryProviderDePeriodo(periodoMes),
     motivosAusenciaConfig: ctx.motivosAusenciaConfig,
     vacacionesRepo: ctx.vacacionesRepo,
     vacacionesConfig: ctx.vacacionesConfig,
@@ -133,7 +126,7 @@ export function registrarRutas(router, ctx) {
       const tramos = tramosParaEmitir(modo, query.tramo);
       const anticipado = exigirPeriodoEmitible(ctx, periodoMes, calendario, { modo, tramoQuery: query.tramo });
 
-      const { legajos, nombres } = legajosYNombresDelPeriodo(ctx, periodoMes);
+      const { legajos, nombres } = await legajosYNombresDelPeriodo(ctx, periodoMes);
       const autor = body?.autor ?? null;
       const servicio = servicioDelPeriodo(ctx, periodoMes);
 

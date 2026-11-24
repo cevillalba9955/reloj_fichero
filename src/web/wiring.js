@@ -3,13 +3,9 @@ import { loadCategoriasConfig } from '../presentismo/config/categorias-config.js
 import { loadMotivosAusenciaConfig } from '../presentismo/config/motivos-ausencia-config.js';
 import { loadVacacionesConfig } from '../presentismo/config/vacaciones-config.js';
 import { loadRolesConfig } from '../config/roles-config.js';
-import { createFilePresentismoRepository } from '../presentismo/adapters/file-presentismo-repository.js';
-import { createFileVacacionesRepository } from '../presentismo/adapters/file-vacaciones-repository.js';
 import { createPresentismoLogger } from '../presentismo/logging/presentismo-logger.js';
 import { createCalcularPresentismoService } from '../presentismo/service/calcular-presentismo-service.js';
-import { createFilePadronCategoryProvider } from '../presentismo/adapters/file-padron-category-provider.js';
 import { crearPersistencia } from '../db/fabrica-persistencia.js';
-import { createLocalFileActiveEmployeesProvider } from '../roster/local-file-active-employees-provider.js';
 import { createConsultarRelojCliente } from '../presentismo/service/consultar-reloj-cliente.js';
 import { crearSincronizadorPadron } from './padron-sync.js';
 
@@ -105,24 +101,26 @@ export function crearContextoWeb(env = process.env) {
     },
     mapear: (rolOrigen) => loadRolesConfig(rolesConfigPath).mapear(rolOrigen),
   };
-  const repo = createFilePresentismoRepository({ repoDir });
-  const vacacionesRepo = createFileVacacionesRepository({ repoDir });
-  const logger = createPresentismoLogger({ logDir });
-  // 013-reestructurar-data-periodos (FR-004): el padrón es por período
-  // (`P<periodo>/padron.json`); ambos proveedores resuelven el mes en curso en
-  // cada llamada (research.md §5), nunca un `filePath` fijo cacheado al
-  // arrancar el servidor.
-  const categoryProvider = createFilePadronCategoryProvider({ repoDir });
-  // feature 044: las fichadas salen de la fábrica de persistencia (`PRESENTISMO_PERSISTENCIA`):
-  // archivo por defecto, Oracle con `oracle` (el resto del estado migra en US3).
+  // feature 044: TODO el estado operativo (períodos y sus ajustes, fichadas, padrón y vacaciones) sale
+  // de la fábrica de persistencia (`PRESENTISMO_PERSISTENCIA`): archivo por defecto, Oracle (esquema
+  // db_empleados) con `oracle`. El dominio y el servicio reciben los mismos puertos en ambos casos.
+  // 013-reestructurar-data-periodos (FR-004): el padrón es por período; los proveedores resuelven el
+  // mes en curso en cada llamada (research.md §5), nunca uno fijo al arrancar el servidor.
   const persistencia = crearPersistencia({ env: { ...env, PRESENTISMO_REPO_DIR: repoDir } });
-  const fichadasProvider = persistencia.fichadasProvider;
-  const activeEmployeesProvider = createLocalFileActiveEmployeesProvider({ repoDir });
+  const {
+    repo,
+    vacacionesRepo,
+    categoryProvider,
+    fichadasProvider,
+    activeEmployeesProvider,
+    padron,
+  } = persistencia;
+  const logger = createPresentismoLogger({ logDir });
   const consultarReloj = createConsultarRelojCliente({ baseUrl: controlUrl });
   // fix vacaciones — sincroniza el padrón (legajo+categoría+nombre+fechaIngreso)
   // desde Oracle bajo demanda: al iniciar un período nuevo (calendario-handlers.js)
   // y desde el botón manual de la página Configuración (padron-handlers.js).
-  const sincronizarPadronOracle = crearSincronizadorPadron({ repoDir, env });
+  const sincronizarPadronOracle = crearSincronizadorPadron({ padron, env });
   const service = createCalcularPresentismoService({
     repo,
     categoriasConfig,
@@ -151,6 +149,8 @@ export function crearContextoWeb(env = process.env) {
     fichadasProvider,
     // Cierre ordenado del pool de Oracle (no-op con archivo), lo llama el servidor al apagarse.
     cerrarPersistencia: persistencia.cerrar,
+    // Snapshot del padrón por período (archivo u Oracle): los handlers ya no arman rutas de archivo.
+    padron,
     activeEmployeesProvider,
     consultarReloj,
     sincronizarPadronOracle,

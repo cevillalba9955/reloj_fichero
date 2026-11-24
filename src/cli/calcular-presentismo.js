@@ -1,21 +1,15 @@
 import { loadCategoriasConfig } from '../presentismo/config/categorias-config.js';
-import { createFilePresentismoRepository } from '../presentismo/adapters/file-presentismo-repository.js';
 import { createPresentismoLogger } from '../presentismo/logging/presentismo-logger.js';
 import { createCalcularPresentismoService } from '../presentismo/service/calcular-presentismo-service.js';
 import { createOracleRosterRepository } from '../db/oracle-roster-repository.js';
 import { readOracleRosterConfig } from '../db/oracle-roster-config.js';
 import { createOracleEmployeeCategoryProvider } from '../presentismo/adapters/oracle-employee-category-provider.js';
-import {
-  createFilePadronCategoryProvider,
-  guardarSnapshotPadron,
-} from '../presentismo/adapters/file-padron-category-provider.js';
 import { crearPersistencia } from '../db/fabrica-persistencia.js';
 import { leerExportsDeSesion } from '../output/sesiones-export.js';
 import { Clasificacion, mesActualPeriodo, exigirPeriodoAbierto } from '../presentismo/domain/calendario-mes.js';
 import { rutaCarpetaPeriodo, ARCHIVO_PADRON } from '../presentismo/domain/periodo-storage.js';
 import { parseHoraMinuto, formatHoraMinuto } from '../presentismo/domain/tiempo.js';
 import { join } from 'node:path';
-import { existsSync } from 'node:fs';
 
 // CLI del dominio de presentismo (contracts/cli-presentismo.md).
 // Precedencia de configuración: argumento CLI > variable de entorno > default.
@@ -96,7 +90,8 @@ function construirCategoryProvider(args) {
   if (resolverFuentePadron(args) === 'oracle') {
     return construirCategoryProviderOracle();
   }
-  return createFilePadronCategoryProvider({ repoDir: rutaRepoDir(args) });
+  // Snapshot local del mes en curso (archivo u Oracle db_empleados, según PRESENTISMO_PERSISTENCIA).
+  return persistenciaDe(args).categoryProvider;
 }
 
 // Raíz del repo de presentismo (013-reestructurar-data-periodos): las
@@ -115,12 +110,19 @@ function persistenciaDe(args) {
   return persistenciaCompartida;
 }
 
+// Dónde quedó el snapshot del padrón, para los mensajes del CLI.
+function destinoSnapshot(args, periodo) {
+  return process.env.PRESENTISMO_PERSISTENCIA === 'oracle'
+    ? `Oracle (TM_PADRON, período ${periodo})`
+    : join(rutaCarpetaPeriodo(rutaRepoDir(args), periodo), ARCHIVO_PADRON);
+}
+
 function construirServicio(args, { categoryProvider = null } = {}) {
   const repoDir = rutaRepoDir(args);
   const logDir = resolver(args['log-dir'], 'PRESENTISMO_LOG_DIR', './logs');
 
   const categoriasConfig = cargarCategoriasConfig(args);
-  const repo = createFilePresentismoRepository({ repoDir });
+  const repo = persistenciaDe(args).repo;
   const logger = createPresentismoLogger({ logDir });
   // Las fichadas del cálculo salen del archivo acumulativo por período
   // (poblado con `importar-fichadas`). Si el período no fue importado, el
@@ -137,19 +139,18 @@ function construirServicio(args, { categoryProvider = null } = {}) {
 // generación del calendario — solo avisa (edge case del spec: no fallar de
 // forma confusa).
 async function asegurarPadronDelPeriodo(args, periodo) {
-  const repoDir = rutaRepoDir(args);
-  const filePath = join(rutaCarpetaPeriodo(repoDir, periodo), ARCHIVO_PADRON);
-  if (existsSync(filePath)) return;
+  const padron = persistenciaDe(args).padron;
+  if (await padron.existeSnapshot(periodo)) return;
 
   try {
     const categoryProvider = construirCategoryProvider(args);
     const activos = await categoryProvider.listar();
     if (activos.length === 0) {
-      console.error(`Aviso: la fuente de padrón no devolvió legajos; no se creó ${filePath}.`);
+      console.error(`Aviso: la fuente de padrón no devolvió legajos; no se creó el snapshot del período ${periodo}.`);
       return;
     }
-    const datos = guardarSnapshotPadron({ filePath, empleados: activos });
-    console.log(`Padrón del período ${periodo} creado: ${datos.empleados.length} legajo(s) → ${filePath}`);
+    const datos = await padron.guardarSnapshot({ periodo, empleados: activos });
+    console.log(`Padrón del período ${periodo} creado: ${datos.empleados.length} legajo(s) → ${destinoSnapshot(args, periodo)}`);
   } catch (err) {
     console.error(`Aviso: no se pudo crear el padrón del período ${periodo} (${err.message}).`);
   }
@@ -299,9 +300,8 @@ async function cmdSincronizarPadron(args) {
   if (activos.length === 0) throw new Error('el padrón Oracle no devolvió legajos activos; no se sobrescribe el snapshot.');
 
   const periodo = mesActualPeriodo();
-  const filePath = join(rutaCarpetaPeriodo(rutaRepoDir(args), periodo), ARCHIVO_PADRON);
-  const datos = guardarSnapshotPadron({ filePath, empleados: activos, vista: oracleConfig.vistaPadron });
-  console.log(`Padrón sincronizado (período ${periodo}): ${datos.empleados.length} legajo(s) → ${filePath}`);
+  const datos = await persistenciaDe(args).padron.guardarSnapshot({ periodo, empleados: activos, vista: oracleConfig.vistaPadron });
+  console.log(`Padrón sincronizado (período ${periodo}): ${datos.empleados.length} legajo(s) → ${destinoSnapshot(args, periodo)}`);
   console.log(`  generado ${datos.generadoEn}`);
 }
 

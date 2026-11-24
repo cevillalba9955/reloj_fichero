@@ -48,6 +48,24 @@ Las variables `DB_EMPLEADOS_*`, `DB_ADMIN_*` y `DB_EMPLEADOS_PRUEBAS` para los s
 | `scripts/probar-pkg-fichadas.js` | ✅ 20/20 (dedupe entre llamadas y dentro del lote, sin rawHex, no imputables, orden, filtros, lote de 600 fichadas por CLOB, integridad, shape guard `-20111`) |
 | `tests/integration/fichadas-oracle.integration.test.js` | ✅ 2/2: corte **real** (conexión rechazada) → ciclo `error`, reloj intacto y sin credenciales en el mensaje; al volver la base guarda 3 fichadas una sola vez; el reloj re-reporta y Oracle no duplica |
 
+### US3 — Estado del período, padrón y vacaciones (T034–T057), 2026-11-24 — mismo entorno
+
+| Objeto / prueba | Resultado |
+|---|---|
+| `db/ddl/01_periodos.sql`, `03_padron.sql`, `04_vacaciones.sql` (9 tablas, 4 triggers, 1 secuencia) | ✅ compilan y corren |
+| `db/plsql/pkg_presentismo`, `pkg_padron`, `pkg_vacaciones` | ✅ compilan sin errores |
+| `scripts/probar-pkg-presentismo.js` | ✅ 40/40 (token optimista con 4 escritores simultáneos: 1 gana y 3 reciben conflicto; supersesión atómica con `SAVEPOINT` verificada con un trigger de falla; informe de 2,8 MB; acentos) |
+| `scripts/probar-pkg-padron.js` | ✅ 22/22 (reemplazo total, todo o nada, 500 empleados, cascada) |
+| `scripts/probar-pkg-vacaciones.js` | ✅ 26/26 (token por legajo con barrera de 4 escritores, asignaciones, reversión) |
+| Contrato de puertos `presentismo-ports.contract.test.js` con el adaptador Oracle | ✅ 8/8, igual que archivo y memoria |
+| `tests/integration/web-oracle.integration.test.js` | ✅ 6/6: la **web completa en modo Oracle** contra la base real (generar, reclasificar, justificar, cerrar con informe, reabrir, vacaciones, base caída → 503). 5 corridas con 6 escritores simultáneos: 1 a 3 conflictos reales por corrida y lo confirmado con 200 coincide EXACTAMENTE con lo guardado |
+
+**Bugs que encontró la prueba contra base real** (y que los tests con conexión falsa no podían ver): (1) `ROLLBACK TO SAVEPOINT` en el handler de excepciones de un procedimiento cuya validación corre antes del `SAVEPOINT` tapaba el error de forma con ORA-01086 → la validación va ahora fuera del bloque con savepoint; (2) `VARCHAR2(40)` insuficiente para la columna virtual `clave_vigente` (ORA-12899) → `VARCHAR2(80)`.
+
+**Medición de la pantalla más pesada (`GET /api/resumen-periodo`, 500 legajos, 23.000 fichadas, 50 correcciones, misma carga en ambos modos)**:
+archivo **10,5 s** (10,8 / 10,4 / 10,6) · Oracle **8,1 s** (8,3 / 8,1 / 8,0). Oracle no es más lento que lo actual; ambos superan los 2 s de SC-006
+por el patrón N+1 del cálculo (una lectura por legajo): ver T103 (caché con alcance de request).
+
 **Medición (22.000 fichadas = 500 legajos × 22 días × 2, mismo entorno)**: carga en lotes de 600: 2,9 s · lectura por legajo
 (`obtenerFichadasDelMes`): 4,8 ms c/u → 500 llamadas en serie ≈ 2,4 s (1,2 s concurrentes con pool de 4) · período completo en
 una llamada (`listarPeriodo`): 215 ms. La lectura por legajo en serie supera el objetivo de 2 s (SC-006): ver T103.

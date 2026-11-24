@@ -35,8 +35,8 @@ de diagnóstico (mismo criterio que `rosterError` de `oracle-roster-repository.j
 
 ## Semántica por puerto (equivalencia con el adaptador de archivo)
 
-- `cargarCalendario(periodo)` → `calendario` con metadato no enumerable `__token`; `null` si no existe.
-- `guardarCalendario(cal)` → usa `cal.__token` (obligatorio si ya existe; `ConflictoConcurrenciaError` si no coincide); devuelve sin valor.
+- `cargarCalendario(periodo)` → el `calendario` (sin campos extra) y anota su token en el contexto del request; `null` si no existe.
+- `guardarCalendario(cal)` → envía el token anotado por la carga del mismo request (obligatorio si la fila ya existe; `ConflictoConcurrenciaError` si no coincide) y anota el nuevo; devuelve sin valor. Funciona aunque `cal` sea un objeto nuevo (el dominio los reconstruye).
 - `listarPeriodos()` → `YYYYMM` ascendentes (igual que el escaneo de carpetas).
 - `guardarCorreccion` / `guardarJustificacion` → exigen motivo (`motivoId` en justificación) **antes** de llamar al package (misma validación que `presentismo-repo-ops`); la
   supersesión de la vigente previa ocurre en el package, atómica.
@@ -44,8 +44,8 @@ de diagnóstico (mismo criterio que `rosterError` de `oracle-roster-repository.j
 - `guardarPausa` → devuelve el `id`.
 - `guardarInformeCierre` / `cargarInformeCierre` → mapa por tramo o `null`.
 - `obtenerFichadasDelMes(legajo, periodo)` → misma conversión que hoy (hora a minutos-del-día, `id` estable, **nunca expone `rawHex`** al dominio).
-- Vacaciones: `cargarLegajo` devuelve el default `{saldo:0, …}` si no existe; `guardarLegajo` usa el `__token` del objeto cargado.
-- Padrón: el período lo resuelve el adaptador (`mesActualPeriodo(now())`, o el fijado por constructor para el informe de cierre), igual que hoy.
+- Vacaciones: `cargarLegajo` devuelve el default `{saldo:0, …}` si no existe; `guardarLegajo` usa el token anotado por la carga del mismo request (clave `vacaciones:<legajo>`).
+- Padrón: `createOraclePadronRepository` es a la vez `EmployeeCategoryProvider`, proveedor de empleados activos y lectura/escritura del snapshot; **caché por período con TTL (30 s, `ttlMs`)** porque el dominio pregunta la categoría por legajo (~500 por pantalla); `guardarSnapshot` la invalida. El período lo resuelve el adaptador (`mesActualPeriodo(now())`, o el fijado por constructor para el informe de cierre), igual que hoy.
 
 ## Nombres y formas fijadas al implementar
 

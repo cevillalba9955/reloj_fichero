@@ -39,8 +39,10 @@ export async function crearFabricaOracle(env = process.env) {
   async function limpiar() {
     await pool.ejecutar(async (conn) => {
       for (const periodo of PERIODOS_DE_PRUEBA) {
-        // Las tablas hijas caen en cascada desde TM_PERIODOS (data-model.md).
-        await conn.execute('DELETE FROM TM_PERIODOS WHERE periodo = :p', { p: periodo });
+        // Sin FK entre las tablas del estado del período (ver db/ddl/01_periodos.sql): se borra cada una.
+        for (const tabla of ['TM_CORRECCIONES', 'TM_PAUSAS', 'TM_JUSTIFICACIONES', 'TM_INFORMES_CIERRE', 'TM_PERIODOS']) {
+          await conn.execute(`DELETE FROM ${tabla} WHERE periodo = :p`, { p: periodo });
+        }
       }
     });
   }

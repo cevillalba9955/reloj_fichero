@@ -9,12 +9,12 @@ Los objetos de dominio se guardan completos en `datos` (R3 del research); las co
 ## Diagrama de relaciones
 
 ```text
-TM_PERIODOS (periodo PK)
-  ├─< TM_CORRECCIONES      (periodo, legajo, fecha)         una vigente por clave
-  ├─< TM_PAUSAS            (periodo, id)
-  ├─< TM_JUSTIFICACIONES   (periodo, legajo, fecha)         una vigente por clave
-  ├─< TM_INFORMES_CIERRE   (periodo, tramo)
-  └─< TM_PADRON_PERIODO (periodo PK) ─< TM_PADRON (periodo, legajo)
+TM_PERIODOS (periodo PK)                                      calendario; token `updated_at`
+TM_CORRECCIONES      (periodo, legajo, fecha)                 una vigente por clave   ┐ sin FK a TM_PERIODOS:
+TM_PAUSAS            (periodo, id)                                                    │ el estado del período
+TM_JUSTIFICACIONES   (periodo, legajo, fecha)                 una vigente por clave   │ existe aunque no haya
+TM_INFORMES_CIERRE   (periodo, tramo)                                                 ┘ calendario generado
+TM_PADRON_PERIODO (periodo PK) ─< TM_PADRON (periodo, legajo)
 TM_FICHADAS (raw_hex único; periodo sin FK)                 puede existir sin calendario
 TM_VACACIONES_LEGAJO (legajo PK)
 TM_VACACIONES_ASIGNACIONES (id PK; legajo)
@@ -36,6 +36,8 @@ esté generado (el archivo de fichadas es independiente del de calendario).
 | `updated_at` | `TIMESTAMP(6)` | UTC, trigger `trg_periodos_touch`; **token de concurrencia** |
 
 Un `calendario` ausente (fila inexistente) ≡ `cargarCalendario → null`. `listarPeriodos` = períodos con fila.
+
+> **Implementado (US3)**: el token es `updated_at` con microsegundos (`FF6`). Las tablas hijas **no tienen FK** a `TM_PERIODOS` (ver `db/ddl/01_periodos.sql`: hoy el estado de un período existe aunque el calendario no esté generado). `clave_vigente` es `VARCHAR2(80)` (`TO_CHAR(legajo)` infiere hasta 40 caracteres). `TM_PAUSAS` agrega `orden` (identidad) para ordenar por alta.
 
 ### TM_CORRECCIONES
 | Columna | Tipo | Notas |

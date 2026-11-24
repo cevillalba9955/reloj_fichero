@@ -16,6 +16,7 @@ en formato `YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"`, todo `NUMBER` concatenado a CLOB co
 | `PKG_VACACIONES` | -20131 | -20132 | -20133 | -20134 |
 | `PKG_CONFIGURACION` | -20141 | -20142 | -20143 | — |
 
+**Implementado así (US3)**: el conflicto de token NO es excepción: el package devuelve `p_conflicto = TRUE` (como `actualizar` de `PKG_TINTAS`) y el adaptador lanza `ConflictoConcurrenciaError`. Los códigos -20x02/-20x04 quedan reservados (la unicidad llega como ORA-00001, que `errores.js` traduce a `IntegridadError`). La validación de forma va ANTES del bloque con `SAVEPOINT` (si no, el `ROLLBACK TO` de un savepoint inexistente tapa el error con ORA-01086).
 `p_conflicto = TRUE` equivale a -20x02 sin excepción cuando el package devuelve el estado vigente (como `actualizar` de `PKG_TINTAS`);
 se documenta por procedimiento cuál de las dos formas usa. Resultado `NULL`/`p_encontrado = FALSE` = no existe (el adaptador JS lo traduce a `null`).
 

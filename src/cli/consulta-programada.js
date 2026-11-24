@@ -154,9 +154,12 @@ export function parseCliArgs(argv, env = process.env) {
 // configuración de entorno de forma fail-fast (FR-004/FR-005) ANTES de armar
 // la cadena repositorio → provider Oracle → decorator diario; una config
 // inválida lanza ConfiguracionPadronInvalidaError (el CLI aborta el arranque).
+//
+// feature 044: con `PRESENTISMO_PERSISTENCIA=oracle` el modo `archivo` (copia local del padrón) lee el
+// snapshot del período en curso de la base (`activeEmployeesProvider`), no `config/active-employees.json`.
 export function createRosterProvider(
   options,
-  { env = process.env, serviceId = 'servicio-fichadas' } = {}
+  { env = process.env, serviceId = 'servicio-fichadas', activeEmployeesProvider = null } = {}
 ) {
   if (options.padron === 'oracle') {
     const config = readOracleRosterConfig(env); // fail-fast: nombra faltantes, sin exponer valores
@@ -165,6 +168,7 @@ export function createRosterProvider(
     const inner = createOracleActiveEmployeesProvider({ repository, logger: rosterLogger });
     return createDailyCachedActiveEmployeesProvider({ inner, logger: rosterLogger });
   }
+  if (activeEmployeesProvider) return activeEmployeesProvider;
   return createLocalFileActiveEmployeesProvider({ filePath: options.rosterConfigPath });
 }
 
@@ -394,7 +398,13 @@ export function runService(
 ) {
   // Fail-fast: si `--padron oracle` tiene configuración inválida, esto lanza
   // ConfiguracionPadronInvalidaError ANTES de programar ningún ciclo (FR-005).
-  const rosterProvider = createRosterProvider(options);
+  // La persistencia se crea ANTES que el padrón: en modo `oracle` el padrón local sale de la base.
+  const persistencia = persistirFichadas
+    ? null
+    : crearPersistencia({ env: { ...process.env, PRESENTISMO_REPO_DIR: options.repoDir } });
+  const rosterProvider = createRosterProvider(options, {
+    activeEmployeesProvider: process.env.PRESENTISMO_PERSISTENCIA === 'oracle' ? persistencia?.activeEmployeesProvider : null,
+  });
 
   // spec 005: por defecto el servicio persiste las fichadas en el archivo por
   // período (fuente de `calcular`). Inyectable para tests. El logger de
@@ -404,9 +414,6 @@ export function runService(
   // feature 044: la persistencia sale de la fábrica (`PRESENTISMO_PERSISTENCIA=archivo|oracle`).
   // Crearla no abre conexiones (el pool de Oracle es perezoso): el servicio arranca aunque la
   // base esté caída y cada ciclo falla (sin borrar el reloj) hasta que vuelva.
-  const persistencia = persistirFichadas
-    ? null
-    : crearPersistencia({ env: { ...process.env, PRESENTISMO_REPO_DIR: options.repoDir } });
   const sink =
     persistirFichadas ??
     createFichadasSink({ persistencia, logger: createPresentismoLogger({ logDir: options.logDir }) });

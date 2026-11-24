@@ -95,35 +95,42 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 ### Tests de US3 (escribir primero, deben fallar)
 
-- [ ] T034 [P] [US3] Test del repositorio de presentismo con conexión falsa (mapeo de los 14 métodos del puerto, `__token` en `cargarCalendario`/`guardarCalendario`, `ConflictoConcurrenciaError`, motivo obligatorio antes de llamar al package) en `tests/unit/oracle-presentismo-repository.test.js`
-- [ ] T035 [P] [US3] Test del repositorio de padrón con conexión falsa (`obtenerCategoria`, `listar`, snapshot por período, período pinchado, `reemplazarSnapshot`) en `tests/unit/oracle-padron-repository.test.js`
-- [ ] T036 [P] [US3] Test del repositorio de vacaciones con conexión falsa (default sin fila, `__token`, `revertirAsignacion` solo si vigente) en `tests/unit/oracle-vacaciones-repository.test.js`
-- [ ] T037 [P] [US3] Prueba contra base real de `PKG_PRESENTISMO` (calendario con token, supersesión atómica de vigente, `ux_correcciones_vigente`, reversión, informes, **atomicidad con SAVEPOINT**, dos conexiones concurrentes) en `scripts/probar-pkg-presentismo.js`
-- [ ] T038 [P] [US3] Prueba contra base real de `PKG_PADRON` (reemplazo todo-o-nada, snapshot vacío) en `scripts/probar-pkg-padron.js`
-- [ ] T039 [P] [US3] Prueba contra base real de `PKG_VACACIONES` (token, conflicto, asignaciones) en `scripts/probar-pkg-vacaciones.js`
-- [ ] T040 [P] [US3] Test de contrato del router `tests/contract/web-api-errores-base.test.js`: `BaseNoDisponibleError` → `503 BASE_NO_DISPONIBLE` (sin credenciales en el mensaje), `ConflictoConcurrenciaError` → `409 CONFLICTO_CONCURRENCIA`, `TokenRequeridoError` → `412 TOKEN_REQUERIDO`
-- [ ] T041 [P] [US3] Test del frontend para el mensaje global ante 503 en `frontend/src/api/base.test.js`
+- [X] T034 [P] [US3] Test del repositorio de presentismo con conexión falsa (mapeo de los 14 métodos del puerto, `__token` en `cargarCalendario`/`guardarCalendario`, `ConflictoConcurrenciaError`, motivo obligatorio antes de llamar al package) en `tests/unit/oracle-presentismo-repository.test.js`
+- [X] T035 [P] [US3] Test del repositorio de padrón con conexión falsa (`obtenerCategoria`, `listar`, snapshot por período, período pinchado, `reemplazarSnapshot`) en `tests/unit/oracle-padron-repository.test.js`
+- [X] T036 [P] [US3] Test del repositorio de vacaciones con conexión falsa (default sin fila, `__token`, `revertirAsignacion` solo si vigente) en `tests/unit/oracle-vacaciones-repository.test.js`
+- [X] T037 [P] [US3] Prueba contra base real de `PKG_PRESENTISMO` (calendario con token, supersesión atómica de vigente, `ux_correcciones_vigente`, reversión, informes, **atomicidad con SAVEPOINT**, dos conexiones concurrentes) en `scripts/probar-pkg-presentismo.js`
+- [X] T038 [P] [US3] Prueba contra base real de `PKG_PADRON` (reemplazo todo-o-nada, snapshot vacío) en `scripts/probar-pkg-padron.js`
+- [X] T039 [P] [US3] Prueba contra base real de `PKG_VACACIONES` (token, conflicto, asignaciones) en `scripts/probar-pkg-vacaciones.js`
+- [X] T040 [P] [US3] Test de contrato del router `tests/contract/web-api-errores-base.test.js`: `BaseNoDisponibleError` → `503 BASE_NO_DISPONIBLE` (sin credenciales en el mensaje), `ConflictoConcurrenciaError` → `409 CONFLICTO_CONCURRENCIA`, `TokenRequeridoError` → `412 TOKEN_REQUERIDO`
+- [X] T041 [P] [US3] ~~Test del frontend para el mensaje global ante 503~~ — **no hace falta cambio en el frontend**: todos los clientes ya muestran `error.mensaje` y el servidor responde 503 con el mensaje claro (cubierto por T040 y por `tests/integration/web-oracle.integration.test.js`)
 
 ### Implementación de US3
 
-- [ ] T042 [P] [US3] Crear `db/ddl/01_periodos.sql` (`TM_PERIODOS` con `cerrado` virtual y trigger `trg_periodos_touch`, `TM_CORRECCIONES`, `TM_PAUSAS`, `TM_JUSTIFICACIONES` con `clave_vigente` virtual + `ux_*_vigente`, `TM_INFORMES_CIERRE`; secuencia para ids de pausa) según `data-model.md`
-- [ ] T043 [P] [US3] Crear `db/ddl/03_padron.sql` (`TM_PADRON_PERIODO`, `TM_PADRON`)
-- [ ] T044 [P] [US3] Crear `db/ddl/04_vacaciones.sql` (`TM_VACACIONES_LEGAJO` con `trg_vacleg_touch`, `TM_VACACIONES_ASIGNACIONES`)
-- [ ] T045 [US3] Escribir `db/plsql/pkg_presentismo.pks` y `.pkb` (calendario con token obligatorio si existe, listar/guardar/revertir correcciones, pausas y justificaciones con supersesión en `SAVEPOINT`, informes, `listar_periodos`; errores -20101…-20104)
-- [ ] T046 [P] [US3] Escribir `db/plsql/pkg_padron.pks` y `.pkb` (`reemplazar_snapshot` todo-o-nada, `obtener_snapshot`; -20121/-20124)
-- [ ] T047 [P] [US3] Escribir `db/plsql/pkg_vacaciones.pks` y `.pkb` (`cargar_legajo`, `guardar_legajo` con token, asignaciones; -20131…-20134)
-- [ ] T048 [US3] Implementar `src/db/oracle-presentismo-repository.js` (reutiliza la validación de motivo de `presentismo-repo-ops.js`; metadato no enumerable `__token`)
-- [ ] T049 [P] [US3] Implementar `src/db/oracle-padron-repository.js` (`EmployeeCategoryProvider`, `listar`, snapshot de un período, `reemplazarSnapshot`, y provider de empleados activos del período en curso que reemplaza a `local-file-active-employees-provider.js`)
-- [ ] T050 [P] [US3] Implementar `src/db/oracle-vacaciones-repository.js`
-- [ ] T051 [US3] Conectar `oracle` en `src/db/fabrica-persistencia.js` para `repo`, `vacacionesRepo`, `categoryProvider` y `activeEmployeesProvider`; habilitar el adaptador Oracle en la lista del contrato (T018) y hacer pasar `tests/contract/presentismo-ports.contract.test.js`
-- [ ] T052 [US3] Mapear los errores tipados a HTTP en `src/web/api/router.js` (503/409/412 con `{ error: { codigo, mensaje } }`, sin credenciales)
-- [ ] T053 [US3] Modificar `src/web/wiring.js` para construir repositorios y providers con la fábrica (sin `repoDir` cuando la persistencia es Oracle) y `src/web/padron-sync.js` para guardar el snapshot por el adaptador de padrón (mantiene la guarda de "no sobrescribir si llega vacío")
-- [ ] T054 [US3] Dejar de armar rutas de archivo en `src/web/api/calendario-handlers.js` y `src/web/api/informe-cierre-handlers.js` (`join(rutaCarpetaPeriodo(...))`): usar el provider de padrón pinchado al período
-- [ ] T055 [US3] Usar la fábrica en `src/cli/calcular-presentismo.js` (calcular, `sincronizar-padron`) y en `src/cli/consulta-programada.js` (`--padron archivo` → snapshot del período en curso)
-- [ ] T056 [US3] Mensaje global ante 503 en `frontend/src/api/base.js` ("No se puede conectar con la base de datos. Reintentá en unos minutos.")
-- [ ] T057 [US3] Validar quickstart §3 (contrato de puertos con Oracle) y §7 (concurrencia de calendario/legajo); anotar resultados en `db/README.md`
+- [X] T042 [P] [US3] Crear `db/ddl/01_periodos.sql` (`TM_PERIODOS` con `cerrado` virtual y trigger `trg_periodos_touch`, `TM_CORRECCIONES`, `TM_PAUSAS`, `TM_JUSTIFICACIONES` con `clave_vigente` virtual + `ux_*_vigente`, `TM_INFORMES_CIERRE`; secuencia para ids de pausa) según `data-model.md`
+- [X] T043 [P] [US3] Crear `db/ddl/03_padron.sql` (`TM_PADRON_PERIODO`, `TM_PADRON`)
+- [X] T044 [P] [US3] Crear `db/ddl/04_vacaciones.sql` (`TM_VACACIONES_LEGAJO` con `trg_vacleg_touch`, `TM_VACACIONES_ASIGNACIONES`)
+- [X] T045 [US3] Escribir `db/plsql/pkg_presentismo.pks` y `.pkb` (calendario con token obligatorio si existe, listar/guardar/revertir correcciones, pausas y justificaciones con supersesión en `SAVEPOINT`, informes, `listar_periodos`; errores -20101…-20104)
+- [X] T046 [P] [US3] Escribir `db/plsql/pkg_padron.pks` y `.pkb` (`reemplazar_snapshot` todo-o-nada, `obtener_snapshot`; -20121/-20124)
+- [X] T047 [P] [US3] Escribir `db/plsql/pkg_vacaciones.pks` y `.pkb` (`cargar_legajo`, `guardar_legajo` con token, asignaciones; -20131…-20134)
+- [X] T048 [US3] Implementar `src/db/oracle-presentismo-repository.js` (reutiliza la validación de motivo de `presentismo-repo-ops.js`; metadato no enumerable `__token`)
+- [X] T049 [P] [US3] Implementar `src/db/oracle-padron-repository.js` (`EmployeeCategoryProvider`, `listar`, snapshot de un período, `reemplazarSnapshot`, y provider de empleados activos del período en curso que reemplaza a `local-file-active-employees-provider.js`)
+- [X] T050 [P] [US3] Implementar `src/db/oracle-vacaciones-repository.js`
+- [X] T051 [US3] Conectar `oracle` en `src/db/fabrica-persistencia.js` para `repo`, `vacacionesRepo`, `categoryProvider` y `activeEmployeesProvider`; habilitar el adaptador Oracle en la lista del contrato (T018) y hacer pasar `tests/contract/presentismo-ports.contract.test.js`
+- [X] T052 [US3] Mapear los errores tipados a HTTP en `src/web/api/router.js` (503/409/412 con `{ error: { codigo, mensaje } }`, sin credenciales)
+- [X] T053 [US3] Modificar `src/web/wiring.js` para construir repositorios y providers con la fábrica (sin `repoDir` cuando la persistencia es Oracle) y `src/web/padron-sync.js` para guardar el snapshot por el adaptador de padrón (mantiene la guarda de "no sobrescribir si llega vacío")
+- [X] T054 [US3] Dejar de armar rutas de archivo en `src/web/api/calendario-handlers.js` y `src/web/api/informe-cierre-handlers.js` (`join(rutaCarpetaPeriodo(...))`): usar el provider de padrón pinchado al período
+- [X] T055 [US3] Usar la fábrica en `src/cli/calcular-presentismo.js` (calcular, `sincronizar-padron`) y en `src/cli/consulta-programada.js` (`--padron archivo` → snapshot del período en curso)
+- [X] T056 [US3] ~~Mensaje global ante 503 en `frontend/src/api/base.js`~~ — resuelto en el servidor: el router responde `503 BASE_NO_DISPONIBLE` con "No se puede conectar con la base de datos. Reintentá en unos minutos." y los clientes ya lo muestran sin cambios
+- [X] T057 [US3] Validar quickstart §3 (contrato de puertos con Oracle) y §7 (concurrencia de calendario/legajo); anotar resultados en `db/README.md`
 
 **Checkpoint**: todo el estado operativo (períodos, fichadas, padrón, vacaciones) opera sobre Oracle detrás del selector, con concurrencia segura.
+
+> **Agregados / cambios durante la implementación de US3** (no estaban en la lista original):
+> - `src/db/contexto-solicitud.js` (+ `tests/unit/contexto-solicitud.test.js`): el token optimista se transporta por **contexto de request** (`AsyncLocalStorage`) y no por el objeto de dominio (ver research R5), y el pool registra el error de base del request para que el router lo informe aunque un handler lo envuelva. Evitó tocar dominio, servicio y ~30 `catch` de handlers.
+> - `src/presentismo/adapters/padron-dominio.js` (normalización del padrón compartida archivo/Oracle) y el objeto `padron` de la fábrica (`existeSnapshot`, `leerSnapshot`, `guardarSnapshot`, `categoryProviderDePeriodo`): handlers, `padron-sync` y CLI dejaron de armar rutas de archivo.
+> - `scripts/_prueba.js` (runner común de las pruebas contra base real) y `tests/integration/web-oracle.integration.test.js` (la web completa en modo Oracle contra la base real).
+> - Las tablas hijas del estado del período **no tienen FK** a `TM_PERIODOS` (el estado existe aunque no haya calendario; el contrato de puertos lo exige); `TM_PAUSAS` tiene `orden` identidad.
+> - Caché por TTL (30 s) en el padrón de Oracle para no hacer ~500 consultas por pantalla.
 
 ---
 
@@ -234,7 +241,7 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 - [ ] T100 [P] Correr la suite completa `node --test`, `cd frontend && npx vitest run` y `npm run db:probar`; resolver cualquier fallo (el fallo previo de `GET /api/motivos-ausencia` es ajeno: documentarlo si persiste)
 - [ ] T101 [P] Revisión de la PR según la constitución: `grep` de SQL/`oracledb` fuera de `src/db/` y `scripts/`, packages sin lógica de dominio ni `COMMIT`, ningún log con credenciales, `raw_hex` o nombres; adjuntar el resultado a la descripción
-- [ ] T103 [P] Optimizar la lectura de fichadas por legajo: `FichadasProvider.obtenerFichadasDelMes(legajo, periodo)` se llama una vez por legajo (~500 por pantalla) y cuesta ~4,8 ms c/u contra Oracle (≈ 2,4 s en serie, sobre el objetivo de 2 s de SC-006), mientras que traer el período completo (22.000 filas) en una sola llamada cuesta ~215 ms. Opción recomendada: caché por período en `src/db/oracle-fichadas-repository.js`, **versionada** por `(COUNT, MAX(id))` de `TM_FICHADAS` para ese período (una consulta liviana por llamada) y no por TTL, para que "Consultar reloj" siga viendo las fichadas nuevas al instante. Medir antes/después; el puerto del dominio no cambia
+- [ ] T103 [P] Optimizar las lecturas por legajo (N+1) del cálculo. **Medido** (500 legajos, 23.000 fichadas, `GET /api/resumen-periodo`, mismo entorno): modo archivo **10,5 s** (relee y parsea todo el JSON del período por cada legajo) y modo Oracle **8,1 s** — Oracle NO es más lento que lo actual, pero ambos superan los 2 s de SC-006. Causa en Oracle: ~5 consultas por legajo (calendario, correcciones, pausas, justificaciones, fichadas; ~3-5 ms c/u) = ~2.500 viajes a la base por pantalla; traer el período completo de fichadas en una llamada cuesta 215 ms. Solución recomendada: **caché de lecturas con alcance de REQUEST** en los adaptadores de `src/db/` apoyada en `src/db/contexto-solicitud.js` (la primera lectura de un período trae todos los legajos —una consulta por tabla— y las siguientes se resuelven en memoria; las escrituras del mismo request la invalidan). Es seguro (consistente dentro del request, sin datos viejos entre requests) y no cambia el puerto del dominio. Medir antes/después con `node --env-file=.env.db-dev scripts/medir-resumen.js`
 - [ ] T102 Abrir la PR con la descripción: orden de despliegue (base → migración → aplicación), plan de reversión (tag `snapshot-pre-oracle-2026-11-24` + zip), límites conocidos; tras el merge, eliminar la rama y etiquetar `v2.0.0`
 
 ---

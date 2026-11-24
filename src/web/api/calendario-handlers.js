@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { ApiError } from './router.js';
 import { exigirRol } from '../acl/autorizacion.js';
 import {
@@ -9,8 +7,6 @@ import {
   calcularFronteraGenerable,
 } from '../view-model.js';
 import { Clasificacion, periodoAnterior, periodoSiguiente } from '../../presentismo/domain/calendario-mes.js';
-import { rutaCarpetaPeriodo, ARCHIVO_PADRON } from '../../presentismo/domain/periodo-storage.js';
-import { guardarSnapshotPadron } from '../../presentismo/adapters/file-padron-category-provider.js';
 import { legajosYNombresDelPeriodo, servicioDelPeriodo } from './informe-cierre-handlers.js';
 
 // feature 007 — Handlers de la API de calendario. Delegan en el servicio de
@@ -52,8 +48,7 @@ function periodoRequeridoAntesDe(periodo, periodos) {
 // casos: si ninguna fuente tiene nada que ofrecer todavía, no bloquea la
 // generación del calendario (edge case del spec: no fallar de forma confusa).
 async function asegurarPadronDelPeriodo(ctx, periodo) {
-  const filePath = join(rutaCarpetaPeriodo(ctx.repoDir, periodo), ARCHIVO_PADRON);
-  if (existsSync(filePath)) return;
+  if (await ctx.padron.existeSnapshot(periodo)) return;
 
   if (periodo === mesActualPeriodo() && ctx.sincronizarPadronOracle) {
     try {
@@ -67,7 +62,7 @@ async function asegurarPadronDelPeriodo(ctx, periodo) {
   try {
     const activos = await ctx.categoryProvider.listar();
     if (activos.length === 0) return;
-    guardarSnapshotPadron({ filePath, empleados: activos });
+    await ctx.padron.guardarSnapshot({ periodo, empleados: activos });
   } catch {
     // Sin snapshot disponible todavía: se deja para una sincronización manual.
   }
@@ -157,7 +152,7 @@ async function emitirInformesDelCierre(ctx, periodoMes, autor) {
   const modo = ctx.modoResumenPeriodo ?? 'MENSUAL';
   const tramos = modo === 'QUINCENAL' ? ['Q1', 'Q2', 'Mes'] : ['Mes'];
   try {
-    const { legajos, nombres } = legajosYNombresDelPeriodo(ctx, periodoMes);
+    const { legajos, nombres } = await legajosYNombresDelPeriodo(ctx, periodoMes);
     const servicio = servicioDelPeriodo(ctx, periodoMes);
     for (const tramo of tramos) {
       await servicio.emitirInformeCierre({

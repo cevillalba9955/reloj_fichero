@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { crearPool } from '../../src/db/pool.js';
 import { BaseNoDisponibleError, TokenRequeridoError } from '../../src/db/errores.js';
+import { ejecutarEnContexto, errorDeBase } from '../../src/db/contexto-solicitud.js';
 
 // feature 044 (T012) — Pool perezoso de node-oracledb: ejecutar(fn) hace commit
 // o rollback, cierra la conexión, traduce errores y no cachea una creación fallida.
@@ -109,6 +110,24 @@ test('llamadas concurrentes comparten un único createPool', async () => {
   const pool = crearPool({ config, cargarDriver: async () => driver });
   await Promise.all([pool.ejecutar(async () => 1), pool.ejecutar(async () => 2), pool.ejecutar(async () => 3)]);
   assert.equal(log.createPool, 1);
+});
+
+test('el error de base queda registrado en el contexto del request (el router lo prioriza)', async () => {
+  const { driver } = driverFalso({ falloConexion: ora(12541, 'TNS:no listener') });
+  const pool = crearPool({ config, cargarDriver: async () => driver });
+  await ejecutarEnContexto(async () => {
+    await assert.rejects(() => pool.ejecutar(async () => 1));
+    assert.ok(errorDeBase() instanceof BaseNoDisponibleError);
+  });
+});
+
+test('un error de forma no se registra como error de base', async () => {
+  const { driver } = driverFalso();
+  const pool = crearPool({ config, cargarDriver: async () => driver });
+  await ejecutarEnContexto(async () => {
+    await assert.rejects(() => pool.ejecutar(async () => { throw ora(20101, JSON.stringify({ error: 'forma', mensaje: 'x' })); }));
+    assert.equal(errorDeBase(), null);
+  });
 });
 
 test('cerrar(): cierra el pool; sin pool creado no falla; es idempotente', async () => {

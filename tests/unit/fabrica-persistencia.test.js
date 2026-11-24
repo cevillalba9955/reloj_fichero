@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crearPersistencia } from '../../src/db/fabrica-persistencia.js';
@@ -76,13 +76,47 @@ const ENV_ORACLE = {
   DB_EMPLEADOS_CONNECT_STRING: 'localhost:1522/FREEPDB1',
 };
 
-test('"oracle" con config completa: fichadas en Oracle (sin conectar al crear) y cierre ordenado', () =>
+test('"oracle" con config completa: TODO el estado sale de Oracle (sin conectar al crear) y cierre ordenado', () =>
   conDirTemporal(async (dir) => {
     const p = crearPersistencia({ env: { ...ENV_ORACLE, PRESENTISMO_REPO_DIR: dir } });
     assert.equal(typeof p.fichadasWriter.listarPeriodo, 'function', 'el writer es el repositorio Oracle de fichadas');
     assert.ok(assertCumplePuerto('FichadasProvider', p.fichadasProvider));
-    assert.ok(assertCumplePuerto('PresentismoRepository', p.repo), 'el estado del período sigue en archivo hasta US3');
+    assert.ok(assertCumplePuerto('PresentismoRepository', p.repo));
+    assert.ok(assertCumplePuerto('VacacionesRepository', p.vacacionesRepo));
+    assert.ok(assertCumplePuerto('EmployeeCategoryProvider', p.categoryProvider));
+    assert.equal(typeof p.activeEmployeesProvider.getActiveEmployees, 'function');
+    assert.equal(p.categoryProvider, p.activeEmployeesProvider, 'el padrón de Oracle sirve de provider de categorías y de empleados activos');
+    // Nada se escribió en el directorio de archivos: en modo oracle no es fuente de verdad.
+    assert.deepEqual(readdirSync(dir), []);
     await p.cerrar(); // el pool es perezoso: cerrar sin haberlo usado no falla ni conecta
+  }));
+
+test('"oracle": el objeto `padron` expone el mismo contrato que en archivo', () => {
+  const p = crearPersistencia({ env: ENV_ORACLE });
+  for (const metodo of ['existeSnapshot', 'leerSnapshot', 'guardarSnapshot', 'categoryProviderDePeriodo']) {
+    assert.equal(typeof p.padron[metodo], 'function', metodo);
+  }
+  const fijado = p.padron.categoryProviderDePeriodo('202606');
+  assert.ok(assertCumplePuerto('EmployeeCategoryProvider', fijado));
+  return p.cerrar();
+});
+
+test('"archivo": `padron` guarda, lee y detecta el snapshot de un período (P<periodo>/padron.json)', () =>
+  conDirTemporal(async (dir) => {
+    const { padron } = crearPersistencia({ env: { PRESENTISMO_REPO_DIR: dir } });
+    assert.equal(await padron.existeSnapshot('202606'), false);
+    assert.deepEqual(await padron.leerSnapshot('202606'), []);
+    const datos = await padron.guardarSnapshot({
+      periodo: '202606',
+      empleados: [{ legajo: 7, codigoCategoria: 'PROD', nombre: 'Ada', fechaIngreso: '2015-03-02' }],
+      vista: 'RRHH.V_PADRON',
+    });
+    assert.equal(datos.vista, 'RRHH.V_PADRON');
+    assert.equal(datos.empleados[0].categoria, 'PROD');
+    assert.equal(await padron.existeSnapshot('202606'), true);
+    assert.deepEqual(await padron.leerSnapshot('202606'), [{ legajo: 7, codigoCategoria: 'PROD', nombre: 'Ada', fechaIngreso: '2015-03-02' }]);
+    const fijado = padron.categoryProviderDePeriodo('202606');
+    assert.deepEqual(await fijado.obtenerCategoria(7), { legajo: 7, codigoCategoria: 'PROD' });
   }));
 
 test('"archivo" también expone cerrar() (no-op)', () =>

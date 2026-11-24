@@ -1,4 +1,5 @@
 import { BaseNoDisponibleError, traducirErrorOracle } from './errores.js';
+import { registrarErrorDeBase } from './contexto-solicitud.js';
 
 // feature 044 (contracts/repositorios-js.md) — Pool de conexiones de node-oracledb (modo
 // thin) hacia el esquema propio `DB_EMPLEADOS`. Constitución, Principio II: esta capa
@@ -25,6 +26,13 @@ function comoBaseNoDisponible(err) {
   return traducido instanceof BaseNoDisponibleError ? traducido : new BaseNoDisponibleError('conexion');
 }
 
+// Todo error que sale del pool queda registrado en el contexto del request (si hay uno): el router
+// lo prioriza aunque un handler lo envuelva en otro error (src/db/contexto-solicitud.js).
+function notificar(err) {
+  registrarErrorDeBase(err);
+  return err;
+}
+
 export function crearPool({ config, cargarDriver = cargarOracledb }) {
   let driver = null;
   let poolPromise = null;
@@ -47,7 +55,7 @@ export function crearPool({ config, cargarDriver = cargarOracledb }) {
         }
       })().catch((err) => {
         poolPromise = null; // no cachear el fallo
-        throw err;
+        throw notificar(err);
       });
     }
     return poolPromise;
@@ -59,7 +67,7 @@ export function crearPool({ config, cargarDriver = cargarOracledb }) {
     try {
       conexion = await pool.getConnection();
     } catch (err) {
-      throw comoBaseNoDisponible(err);
+      throw notificar(comoBaseNoDisponible(err));
     }
     try {
       conexion.callTimeout = config.callTimeoutMs;
@@ -72,7 +80,7 @@ export function crearPool({ config, cargarDriver = cargarOracledb }) {
       } catch {
         // el error original es el que importa
       }
-      throw traducirErrorOracle(err);
+      throw notificar(traducirErrorOracle(err));
     } finally {
       try {
         await conexion.close();

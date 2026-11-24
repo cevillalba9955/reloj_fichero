@@ -61,14 +61,27 @@ No quedaron `NEEDS CLARIFICATION` abiertos.
 
 ### R5 — Concurrencia: token `updated_at` donde hay "documentos" reescritos; append-only en el resto
 - **Decisión**:
-  - *Con token* (`updated_at TIMESTAMP(6)` UTC por trigger, formato `YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"`, como vickyart):
+  - *Con token* (`updated_at TIMESTAMP(6)` UTC por trigger, formato `YYYY-MM-DD"T"HH24:MI:SS.FF6"Z"` — microsegundos para que dos
+    escrituras en el mismo milisegundo no compartan token):
     `TM_PERIODOS` (calendario), `TM_VACACIONES_LEGAJO`, `TM_CONFIGURACION`. Regla: **el token es obligatorio si la fila
     ya existe** (`-20103` sin token, `-20102` conflicto).
   - *Sin token* (solo agregan o marcan no-vigente, atómicamente): correcciones, pausas, justificaciones, fichadas,
     informes de cierre, asignaciones.
-  - El token viaja en el objeto de dominio como metadato `__token` (el dominio lo ignora y lo devuelve intacto); el
-    adaptador lo lee al guardar. Los flujos de la web cargan→modifican→guardan dentro del mismo request, así que el
-    conflicto detecta el pisado concurrente real.
+  - **El token NO viaja en el objeto de dominio** (decisión corregida al implementar US3): el dominio reconstruye los
+    calendarios con `{...cal}` y `generarCalendario(periodo, esquema, previo)` crea un objeto nuevo, así que un campo del
+    objeto —enumerable o no— se perdería, y obligaría a tocar el dominio/servicio. Se transporta por el **contexto del
+    request** (`src/db/contexto-solicitud.js`, `AsyncLocalStorage`): al cargar, el adaptador anota el token de esa entidad
+    (`calendario:<periodo>`, `vacaciones:<legajo>`); al guardar, lo envía como esperado y anota el nuevo. Cada request
+    tiene su propio mapa (dos usuarios no se mezclan; probado con requests concurrentes). Fuera de un request (CLI,
+    pruebas) rige un respaldo de proceso con el último token visto. Los flujos de la web cargan→modifican→guardan dentro
+    del mismo request, así que el conflicto detecta el pisado concurrente real.
+  - **El conflicto se decide en una sola sentencia**: el token se compara en el `WHERE` del propio `UPDATE`
+    (`... AND TO_CHAR(updated_at, fmt) = p_esperado_token`); 0 filas afectadas = conflicto (`p_conflicto = TRUE`).
+    Verificado con dos sesiones reales: el `UPDATE` que esperó el bloqueo reevalúa el `WHERE` contra la versión confirmada.
+    (Un `SELECT … FOR UPDATE` previo también devolvía el valor nuevo; se prefirió la sentencia única por simplicidad.)
+  - **Error de base del request**: los handlers envuelven todo error en un 400 propio (~30 `catch`); el pool registra el
+    primer error de base en el mismo contexto y el router lo informa como 503/409/412 aunque el handler lo haya envuelto
+    (si el handler lo traga y termina bien, la respuesta no cambia).
   - Para edición de larga duración (páginas de Configuración): `GET` devuelve `token`; `PUT` lo exige (`?token=`),
     igual que vickyart (ORDS/If-Match: ver su `db/README.md` desviación 2; acá no hay ORDS, pero se conserva `?token=`
     por consistencia con el frontend y simplicidad).
@@ -151,7 +164,7 @@ No quedaron `NEEDS CLARIFICATION` abiertos.
 
 ### R13 — Estrategia de pruebas (Principio IV)
 - **Unitarias (sin base)**: adaptadores JS con una conexión falsa (mapeo de errores `-201xx` → errores tipados,
-  serialización, `__token`, reintentos); el contrato de puertos existente
+  serialización, token por contexto de request, reintentos); el contrato de puertos existente
   (`tests/contract/presentismo-ports.contract.test.js`) se parametriza para correr también contra los adaptadores
   Oracle.
 - **Contra base real**: `scripts/probar-pkg-*.js` (uno por package, como vickyart) y la corrida del contrato de puertos
