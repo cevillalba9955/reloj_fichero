@@ -21,3 +21,5 @@ config/*.bak-*
 # Estado operativo local del presentismo (calendarios, correcciones, pausas) y
 # snapshot del padrón (Principio VI): datos por período, no van al repositorio.
 /data/
+# Docker de desarrollo de la base (feature 044): credenciales locales, no se versionan.
+docker/.env

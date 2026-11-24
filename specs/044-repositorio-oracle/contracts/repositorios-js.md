@@ -47,6 +47,14 @@ de diagnóstico (mismo criterio que `rosterError` de `oracle-roster-repository.j
 - Vacaciones: `cargarLegajo` devuelve el default `{saldo:0, …}` si no existe; `guardarLegajo` usa el `__token` del objeto cargado.
 - Padrón: el período lo resuelve el adaptador (`mesActualPeriodo(now())`, o el fijado por constructor para el informe de cierre), igual que hoy.
 
+## Nombres y formas fijadas al implementar
+
+- Pool: `crearPool({ config, cargarDriver })` → `{ ejecutar(fn), cerrar() }`; `fn(conexion, driver)`; COMMIT/ROLLBACK a cargo de `ejecutar` (los packages no los hacen).
+- Fábricas de adaptador: `createOraclePresentismoRepository({ pool })`, `createOracleFichadasRepository({ pool })`, `createOraclePadronRepository({ pool, now })`, `createOracleVacacionesRepository({ pool })`, `createOracleConfigStore({ pool })`.
+- `fichadasWriter.registrarPeriodo({ periodo, fichadas, now? })` → `Promise<{ agregadas, duplicadas, total }>` (dedupe por `rawHex`); es lo que usa el sink del servicio.
+- `crearPersistencia({ env, now })` (`src/db/fabrica-persistencia.js`) devuelve `{ repo, vacacionesRepo, fichadasProvider, fichadasWriter, categoryProvider, activeEmployeesProvider }`.
+- Las pruebas que borran datos (contrato de puertos con Oracle) exigen además `DB_EMPLEADOS_PRUEBAS=1` (`tests/helpers/oracle-presentismo-fabrica.js`).
+
 ## Cableado
 
 - `crearContextoWeb(env)` (`src/web/wiring.js`) y `src/cli/*.js` construyen los adaptadores según `PRESENTISMO_PERSISTENCIA`

@@ -15,8 +15,14 @@ El entorno queda solo con lo **necesario para arrancar y conectarse** (FR-004, F
 
 Validación fail-fast con error que enumera **por nombre** las faltantes/inválidas, sin exponer valores (mismo criterio que `readOracleRosterConfig`).
 
-Solo para desarrollo y despliegue de la base (`scripts/`): `DB_EMPLEADOS_DDL_PASSWORD` (si se usa un usuario distinto para crear el esquema) y
-las de `docker/.env` (`ORACLE_PWD`, `DEV_ADMIN_USER`, `DEV_ADMIN_PWD`).
+Solo para desarrollo, pruebas y despliegue de la base (`scripts/`, no las lee la aplicación):
+
+| Variable | Uso |
+|---|---|
+| `DB_ADMIN_USER`, `DB_ADMIN_PASSWORD` | usuario con `CREATE USER` (el DBA, o `DEVADMIN` del Docker de desarrollo); solo para `npm run db:crear-esquema` |
+| `RS956_CONFIRMAR_BASE` | nombre del servicio Oracle para confirmar que un script destructivo (`db:desplegar`, `db:probar`, `db:sembrar`, migración con `--aplicar`) puede correr contra una base **no local** (equivale a `--confirmar-base`) |
+| `DB_EMPLEADOS_PRUEBAS=1` | habilita las pruebas que **borran** datos de prueba (contrato de puertos con el adaptador Oracle); nunca activarla contra una base con datos reales |
+| `DB_PORT`, `ORACLE_PWD`, `DEV_ADMIN_USER`, `DEV_ADMIN_PWD` | de `docker/.env` (Docker de desarrollo; el puerto del host es 1522 por defecto) |
 
 ## Se mantienen (arranque / otra base)
 

@@ -85,8 +85,8 @@ tokens   (p_resultado OUT CLOB)                                 -> { "categorias
 
 ## Revisión de PR (Flujo de Desarrollo y Revisión)
 
-Verificaciones automáticas que replican las de vickyart:
+Verificaciones que replican las de vickyart (las automatiza `tests/unit/arquitectura-db.test.js`):
 ```bash
-grep -nE 'plargo|pancho|esquemaSemanal|cierre|resolverModalidad|tipoPago' db/plsql/*.pkb   # -> vacío: sin reglas de dominio
-grep -nE '\b(COMMIT|ROLLBACK)\b' db/plsql/*.pkb                                              # -> vacío: la transacción es del llamador
+grep -nEi 'esquemaSemanal|resolverModalidad|aperturaOficial|cierreOficial|margenAperturaMin|margenCierreMin|tipoPago' db/plsql/*.pkb   # -> vacío: sin reglas de dominio
+grep -nE '\bCOMMIT\b|\bROLLBACK\b( +[^T]|$)' db/plsql/*.pkb   # -> vacío: la transacción es del llamador (solo se admite ROLLBACK TO SAVEPOINT)
 ```

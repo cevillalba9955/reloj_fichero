@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { crearPersistencia } from '../../src/db/fabrica-persistencia.js';
+import { ConfiguracionDbEmpleadosInvalidaError } from '../../src/db/config-empleados.js';
+import { assertCumplePuerto } from '../../src/presentismo/ports/index.js';
+
+// feature 044 (T016) — Fábrica de persistencia: PRESENTISMO_PERSISTENCIA=archivo|oracle
+// (TRANSITORIA, se elimina en US6). Por defecto `archivo`.
+
+function conDirTemporal(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'fabrica-persistencia-'));
+  return Promise.resolve(fn(dir)).finally(() => rmSync(dir, { recursive: true, force: true }));
+}
+
+test('sin la variable → archivo, con todos los puertos del dominio', () =>
+  conDirTemporal((dir) => {
+    const p = crearPersistencia({ env: { PRESENTISMO_REPO_DIR: dir } });
+    assert.ok(assertCumplePuerto('PresentismoRepository', p.repo));
+    assert.ok(assertCumplePuerto('VacacionesRepository', p.vacacionesRepo));
+    assert.ok(assertCumplePuerto('FichadasProvider', p.fichadasProvider));
+    assert.ok(assertCumplePuerto('EmployeeCategoryProvider', p.categoryProvider));
+    assert.equal(typeof p.fichadasWriter.registrarPeriodo, 'function');
+    assert.equal(typeof p.activeEmployeesProvider.getActiveEmployees, 'function');
+  }));
+
+test('"archivo" explícito equivale al default', () =>
+  conDirTemporal((dir) => {
+    const p = crearPersistencia({ env: { PRESENTISMO_PERSISTENCIA: 'archivo', PRESENTISMO_REPO_DIR: dir } });
+    assert.ok(assertCumplePuerto('PresentismoRepository', p.repo));
+  }));
+
+test('variable vacía cae al default (archivo)', () =>
+  conDirTemporal((dir) => {
+    const p = crearPersistencia({ env: { PRESENTISMO_PERSISTENCIA: '  ', PRESENTISMO_REPO_DIR: dir } });
+    assert.ok(assertCumplePuerto('PresentismoRepository', p.repo));
+  }));
+
+test('fichadasWriter y fichadasProvider operan sobre PRESENTISMO_REPO_DIR (dedupe por rawHex, sin exponer rawHex)', () =>
+  conDirTemporal(async (dir) => {
+    const p = crearPersistencia({ env: { PRESENTISMO_REPO_DIR: dir } });
+    const fichada = { legajo: 7, fecha: '2026-01-05', hora: '07:00:00', metodo: 'huella', rawHex: 'aabbcc' };
+    assert.deepEqual(await p.fichadasWriter.registrarPeriodo({ periodo: '202601', fichadas: [fichada] }), { agregadas: 1, duplicadas: 0, total: 1 });
+    assert.deepEqual(await p.fichadasWriter.registrarPeriodo({ periodo: '202601', fichadas: [fichada] }), { agregadas: 0, duplicadas: 1, total: 1 });
+    const delMes = await p.fichadasProvider.obtenerFichadasDelMes(7, '202601');
+    assert.equal(delMes.length, 1);
+    assert.equal(delMes[0].hora, 420);
+    assert.ok(!('rawHex' in delMes[0]));
+  }));
+
+test('valor desconocido → error que nombra la variable y los valores válidos', () => {
+  assert.throws(
+    () => crearPersistencia({ env: { PRESENTISMO_PERSISTENCIA: 'mongo' } }),
+    (err) => /PRESENTISMO_PERSISTENCIA/.test(err.message) && /archivo/.test(err.message) && /oracle/.test(err.message),
+  );
+});
+
+test('"oracle" exige DB_EMPLEADOS_* (fail-fast, nombra las faltantes sin valores)', () => {
+  assert.throws(
+    () => crearPersistencia({ env: { PRESENTISMO_PERSISTENCIA: 'oracle' } }),
+    (err) => {
+      assert.ok(err instanceof ConfiguracionDbEmpleadosInvalidaError);
+      assert.match(err.message, /DB_EMPLEADOS_USER/);
+      return true;
+    },
+  );
+});

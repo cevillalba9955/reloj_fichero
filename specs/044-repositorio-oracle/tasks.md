@@ -24,10 +24,10 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 ## Phase 1: Setup (infraestructura compartida)
 
-- [ ] T001 Copiar y adaptar el entorno de desarrollo de vickyart: `docker/compose.yaml` (solo Oracle Free, **sin ORDS ni APEX**), `docker/.env.example` (`ORACLE_PWD`, `DEV_ADMIN_USER`, `DEV_ADMIN_PWD`) y `docker/init/01_admin_dev.sh`
-- [ ] T002 [P] Agregar a `.gitignore` las entradas `docker/.env` y `docker/apex/`
-- [ ] T003 [P] Crear el esqueleto `db/README.md` (orden de despliegue y desviaciones, se completa en T076) y las carpetas `db/ddl/`, `db/plsql/`, `db/tests/`, `deploy/db/migraciones/` (con `.gitkeep` donde estén vacías)
-- [ ] T004 [P] Agregar a `package.json` los scripts: `db:crear-esquema`, `db:desplegar`, `db:instalar`, `db:verificar`, `db:probar`, `db:sembrar`, `db:migrar-archivos`, `db:verificar-migracion`, `db:comparar-resultados` (usan `node --env-file=.env --import ./scripts/_conexion.js …`, como vickyart)
+- [X] T001 Copiar y adaptar el entorno de desarrollo de vickyart: `docker/compose.yaml` (solo Oracle Free, **sin ORDS ni APEX**), `docker/.env.example` (`ORACLE_PWD`, `DEV_ADMIN_USER`, `DEV_ADMIN_PWD`) y `docker/init/01_admin_dev.sh`
+- [X] T002 [P] Agregar a `.gitignore` la entrada `docker/.env` (no hace falta `docker/apex/`: el compose no monta APEX)
+- [X] T003 [P] Crear el esqueleto `db/README.md` (orden de despliegue y desviaciones, se completa en T076) y las carpetas `db/ddl/`, `db/plsql/`, `db/tests/`, `deploy/db/migraciones/` (con `.gitkeep` donde estén vacías)
+- [X] T004 [P] Agregar a `package.json` los scripts: `db:crear-esquema`, `db:desplegar`, `db:instalar`, `db:verificar`, `db:probar`, `db:sembrar`, `db:migrar-archivos`, `db:verificar-migracion`, `db:comparar-resultados` (usan `node --env-file=.env --import ./scripts/_conexion.js …`, como vickyart)
 
 ---
 
@@ -35,21 +35,21 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 **⚠️ Ninguna historia puede empezar hasta terminar esta fase.**
 
-- [ ] T005 [P] Test de `partirSql` (comentarios, `/`, bloques PL/SQL, `;` en `END;`) en `tests/unit/sqlrun.test.js`
-- [ ] T006 [P] Copiar `scripts/_sqlrun.js` de vickyart (runner de `.sql` para oracledb thin) y adaptarlo hasta que pase T005
-- [ ] T007 [P] Crear `scripts/_conexion.js` (preload que normaliza `DB_EMPLEADOS_*` para scripts) y `scripts/aplicar-sql.js` (aplica archivos `.sql` sin recrear tablas, como `npm run db:aplicar` de vickyart)
-- [ ] T008 [P] Test de `readDbEmpleadosConfig` (faltantes/ inválidas enumeradas por nombre **sin exponer valores**, defaults de pool y timeout) en `tests/unit/db-config-empleados.test.js`
-- [ ] T009 Implementar `src/db/config-empleados.js` (lee y valida `DB_EMPLEADOS_USER/PASSWORD/CONNECT_STRING/POOL_MIN/POOL_MAX/CALL_TIMEOUT_MS`, fail-fast; contrato en `contracts/env.md`)
-- [ ] T010 [P] Test de `traducirErrorOracle` (códigos -20101…-20143 → clases tipadas; ORA-12541/12170/03113/01017 → `BaseNoDisponibleError` con `categoria`; ORA-00001/02291 → `IntegridadError`; el mensaje nunca contiene usuario, contraseña ni cadena de conexión) en `tests/unit/db-errores.test.js`
-- [ ] T011 Implementar `src/db/errores.js` (`BaseNoDisponibleError`, `FormaInvalidaError`, `ConflictoConcurrenciaError`, `TokenRequeridoError`, `IntegridadError`, `traducirErrorOracle`; reutiliza la categorización de `src/db/oracle-roster-repository.js`)
-- [ ] T012 [P] Test del pool (creación **perezosa**, `ejecutar(fn)` hace commit y rollback ante error, `close()`, traducción de errores, no arranca si nunca se usa) con un `oracledb` falso inyectable en `tests/unit/db-pool.test.js`
-- [ ] T013 Implementar `src/db/pool.js` (`oracledb.createPool` perezoso con `min/max/callTimeout`, `ejecutar(fn)`, `cerrar()`, import dinámico de `oracledb` como `oracle-roster-repository.js`)
-- [ ] T014 [P] Escribir `deploy/db/00_crear_esquema.sql` (DBA: crea el usuario `DB_EMPLEADOS`, `GRANT CREATE SESSION/TABLE/VIEW/PROCEDURE/TRIGGER/SEQUENCE/TYPE` y `UNLIMITED TABLESPACE`, idempotente, `WHENEVER SQLERROR EXIT FAILURE`; sin grants al legado)
-- [ ] T015 Implementar `scripts/desplegar-db.js` (despliegue de **desarrollo**: aplica `db/ddl/*.sql` en orden numérico y luego `db/plsql/*.pks/.pkb`; con `--desde-cero` recrea; imprime `SHOW ERRORS`-equivalente) y el script npm `db:desplegar`
-- [ ] T016 [P] Test de la fábrica de persistencia (`archivo` por defecto, `oracle` exige `DB_EMPLEADOS_*`, valor desconocido lanza error claro) en `tests/unit/fabrica-persistencia.test.js`
-- [ ] T017 Implementar `src/db/fabrica-persistencia.js` (`crearPersistencia({ env })` devuelve `{ repo, vacacionesRepo, fichadasProvider, fichadasWriter, categoryProvider, activeEmployeesProvider }` según `PRESENTISMO_PERSISTENCIA=archivo|oracle`; por ahora `oracle` lanza "no implementado" y se completa en cada historia)
-- [ ] T018 [P] Parametrizar `tests/contract/presentismo-ports.contract.test.js` para correr el mismo contrato sobre una lista de fábricas (`archivo`, `en memoria`, y `oracle` solo si hay `DB_EMPLEADOS_*`; se saltea si no)
-- [ ] T019 [P] Test de arquitectura `tests/unit/arquitectura-db.test.js`: ningún archivo fuera de `src/db/` y `scripts/` importa `oracledb`; ningún `db/plsql/*.pkb` contiene `COMMIT`/`ROLLBACK` ni palabras de dominio (`esquemaSemanal`, `resolverModalidad`, `tipoPago`, `cierre`)
+- [X] T005 [P] Test de `partirSql` (comentarios, `/`, bloques PL/SQL, `;` en `END;`) en `tests/unit/sqlrun.test.js`
+- [X] T006 [P] Copiar `scripts/_sqlrun.js` de vickyart (runner de `.sql` para oracledb thin) y adaptarlo hasta que pase T005
+- [X] T007 [P] Crear `scripts/_conexion.js` (preload que normaliza `DB_EMPLEADOS_*` para scripts) y `scripts/aplicar-sql.js` (aplica archivos `.sql` sin recrear tablas, como `npm run db:aplicar` de vickyart)
+- [X] T008 [P] Test de `readDbEmpleadosConfig` (faltantes/ inválidas enumeradas por nombre **sin exponer valores**, defaults de pool y timeout) en `tests/unit/db-config-empleados.test.js`
+- [X] T009 Implementar `src/db/config-empleados.js` (lee y valida `DB_EMPLEADOS_USER/PASSWORD/CONNECT_STRING/POOL_MIN/POOL_MAX/CALL_TIMEOUT_MS`, fail-fast; contrato en `contracts/env.md`)
+- [X] T010 [P] Test de `traducirErrorOracle` (códigos -20101…-20143 → clases tipadas; ORA-12541/12170/03113/01017 → `BaseNoDisponibleError` con `categoria`; ORA-00001/02291 → `IntegridadError`; el mensaje nunca contiene usuario, contraseña ni cadena de conexión) en `tests/unit/db-errores.test.js`
+- [X] T011 Implementar `src/db/errores.js` (`BaseNoDisponibleError`, `FormaInvalidaError`, `ConflictoConcurrenciaError`, `TokenRequeridoError`, `IntegridadError`, `traducirErrorOracle`; reutiliza la categorización de `src/db/oracle-roster-repository.js`)
+- [X] T012 [P] Test del pool (creación **perezosa**, `ejecutar(fn)` hace commit y rollback ante error, `close()`, traducción de errores, no arranca si nunca se usa) con un `oracledb` falso inyectable en `tests/unit/db-pool.test.js`
+- [X] T013 Implementar `src/db/pool.js` (`oracledb.createPool` perezoso con `min/max/callTimeout`, `ejecutar(fn)`, `cerrar()`, import dinámico de `oracledb` como `oracle-roster-repository.js`)
+- [X] T014 [P] Escribir `deploy/db/00_crear_esquema.sql` (DBA: crea el usuario `DB_EMPLEADOS`, `GRANT CREATE SESSION/TABLE/VIEW/PROCEDURE/TRIGGER/SEQUENCE/TYPE` y `UNLIMITED TABLESPACE`, idempotente, `WHENEVER SQLERROR EXIT FAILURE`; sin grants al legado)
+- [X] T015 Implementar `scripts/desplegar-db.js` (despliegue de **desarrollo**: aplica `db/ddl/*.sql` en orden numérico y luego `db/plsql/*.pks/.pkb`; con `--desde-cero` recrea; imprime `SHOW ERRORS`-equivalente) y el script npm `db:desplegar`
+- [X] T016 [P] Test de la fábrica de persistencia (`archivo` por defecto, `oracle` exige `DB_EMPLEADOS_*`, valor desconocido lanza error claro) en `tests/unit/fabrica-persistencia.test.js`
+- [X] T017 Implementar `src/db/fabrica-persistencia.js` (`crearPersistencia({ env })` devuelve `{ repo, vacacionesRepo, fichadasProvider, fichadasWriter, categoryProvider, activeEmployeesProvider }` según `PRESENTISMO_PERSISTENCIA=archivo|oracle`; por ahora `oracle` lanza "no implementado" y se completa en cada historia)
+- [X] T018 [P] Parametrizar `tests/contract/presentismo-ports.contract.test.js` para correr el mismo contrato sobre una lista de fábricas (`archivo`, `en memoria`, y `oracle` solo si hay `DB_EMPLEADOS_*`; se saltea si no)
+- [X] T019 [P] Test de arquitectura `tests/unit/arquitectura-db.test.js`: ningún archivo fuera de `src/db/` y `scripts/` importa `oracledb`; ningún `db/plsql/*.pkb` contiene `COMMIT` ni `ROLLBACK` (salvo `ROLLBACK TO SAVEPOINT`) ni términos de reglas de dominio (`esquemaSemanal`, `resolverModalidad`, `aperturaOficial`, `cierreOficial`, `margenAperturaMin`, `margenCierreMin`, `tipoPago`; `cierre` solo no sirve: es parte de `informe_cierre`)
 
 **Checkpoint**: base de desarrollo levantable, pool/errores/config probados, fábrica lista. Las historias pueden empezar.
 

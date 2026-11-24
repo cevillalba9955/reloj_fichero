@@ -1,0 +1,34 @@
+# Entorno de DESARROLLO de rs956: Oracle AI Database 26ai Free (esquema DB_EMPLEADOS).
+# Adaptado de vickyart (c:/ai/vickyart/docker): solo la base, SIN ORDS ni APEX
+# (feature 044: el backend Node accede con node-oracledb directo, sin ORDS).
+#
+# Uso (desde la raíz del repo):
+#   copy docker\.env.example docker\.env      # y completar las contraseñas
+#   docker compose -f docker/compose.yaml up -d
+#   docker compose -f docker/compose.yaml logs -f db     # primera vez: ~5-15 min
+# Conexión: localhost:${DB_PORT:-1522}/FREEPDB1
+#
+# El puerto del host es 1522 por defecto para no chocar con el Docker de vickyart
+# (que publica 1521) si ambos corren a la vez. Cambiar DB_PORT en docker/.env si hace falta.
+name: rs956
+
+services:
+  db:
+    image: ${DB_IMAGE:-container-registry.oracle.com/database/free:latest}
+    container_name: rs956-oracle-db
+    environment:
+      ORACLE_PWD: ${ORACLE_PWD:?Falta ORACLE_PWD en docker/.env}
+      ORACLE_PDB: FREEPDB1
+      ORACLE_CHARACTERSET: AL32UTF8
+      # Los usa docker/init/01_admin_dev.sh (solo en la creación de la base)
+      DEV_ADMIN_USER: ${DEV_ADMIN_USER:-DEVADMIN}
+      DEV_ADMIN_PWD: ${DEV_ADMIN_PWD:?Falta DEV_ADMIN_PWD en docker/.env}
+    ports:
+      - "${DB_PORT:-1522}:1521"   # SQL*Net -> localhost:1522/FREEPDB1
+    volumes:
+      - oradata:/opt/oracle/oradata
+      - ./init:/opt/oracle/scripts/setup:ro      # corre una sola vez, al crear la base
+    restart: unless-stopped
+
+volumes:
+  oradata:
