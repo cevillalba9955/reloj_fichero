@@ -18,11 +18,13 @@ const P = (rawHex, fecha, extra = {}) => ({ legajo: 9, fecha, hora: '07:05:30', 
 test('createFichadasSink agrupa por período y persiste; el consumidor lee sin rawHex (round-trip)', async () => {
   const repoDir = tmpDir();
   const sink = createFichadasSink({ repoDir });
-  await sink([
+  const resultado = await sink([
     P('AA11', '2026-07-01'),
     P('BB22', '2026-07-15'),
     P('CC33', '2026-08-02', { legajo: 10 }),
   ]);
+  // feature 044 (R10): el sink informa cuántas guardó y cuántas omitió.
+  assert.deepEqual(resultado, { guardadas: 3, omitidas: 0 });
 
   assert.equal(cargarFichadasArchivadas({ repoDir, periodo: '202607' }).length, 2, 'julio: 2 fichadas');
   assert.equal(cargarFichadasArchivadas({ repoDir, periodo: '202608' }).length, 1, 'agosto: 1 fichada');
@@ -39,8 +41,10 @@ test('createFichadasSink deduplica entre corridas por rawHex', async () => {
   const repoDir = tmpDir();
   const sink = createFichadasSink({ repoDir });
   await sink([P('AA11', '2026-07-01')]);
-  await sink([P('AA11', '2026-07-01'), P('DD44', '2026-07-01')]); // AA11 repetida
+  const segunda = await sink([P('AA11', '2026-07-01'), P('DD44', '2026-07-01')]); // AA11 repetida
   assert.equal(cargarFichadasArchivadas({ repoDir, periodo: '202607' }).length, 2);
+  // Una fichada repetida ya está guardada: NO cuenta como omitida (el reloj puede limpiarse).
+  assert.deepEqual(segunda, { guardadas: 2, omitidas: 0 });
 });
 
 test('createFichadasSink imputa fichadas sin fecha al período de la fecha de recolección', async () => {
@@ -65,7 +69,9 @@ test('createFichadasSink omite el período si está cerrado, sin perder las fich
   const logger = { evento: (tipo, datos) => eventos.push({ tipo, datos }) };
   const sink = createFichadasSink({ repoDir, logger });
 
-  await sink([P('AA11', '2026-07-01'), P('BB22', '2026-08-01')]);
+  const resultado = await sink([P('AA11', '2026-07-01'), P('BB22', '2026-08-01')]);
+  // feature 044 (R10): la fichada de julio (período cerrado) se informa como omitida.
+  assert.deepEqual(resultado, { guardadas: 1, omitidas: 1 });
 
   assert.equal(cargarFichadasArchivadas({ repoDir, periodo: '202607' }).length, 0, 'julio (cerrado) no recibió nada');
   assert.equal(cargarFichadasArchivadas({ repoDir, periodo: '202608' }).length, 1, 'agosto (abierto) sí se persistió');
@@ -73,3 +79,36 @@ test('createFichadasSink omite el período si está cerrado, sin perder las fich
   assert.equal(eventos[0].tipo, 'fichadas_rechazadas_periodo_cerrado');
   assert.equal(eventos[0].datos.periodo, '202607');
 });
+
+// feature 044 (T022) — el sink usa la persistencia inyectada (archivo u Oracle) y no traga errores:
+// si el guardado falla, la excepción llega al scheduler, que registra el ciclo como error y NO
+// borra la memoria del reloj (FR-006).
+test('createFichadasSink usa la persistencia inyectada y propaga el error si el guardado falla', async () => {
+  const llamadas = [];
+  const caida = new Error('base caída');
+  const persistencia = {
+    repo: { cargarCalendario: async () => null },
+    fichadasWriter: {
+      registrarPeriodo: async ({ periodo, fichadas }) => {
+        llamadas.push({ periodo, cantidad: fichadas.length });
+        throw caida;
+      },
+    },
+  };
+  const sink = createFichadasSink({ persistencia });
+  await assert.rejects(() => sink([P('AA11', '2026-07-01')]), (err) => err === caida);
+  assert.deepEqual(llamadas, [{ periodo: '202607', cantidad: 1 }]);
+});
+
+test('createFichadasSink: con persistencia inyectada cuenta guardadas y omitidas por período cerrado', async () => {
+  const guardadas = [];
+  const persistencia = {
+    repo: { cargarCalendario: async (periodo) => (periodo === '202607' ? { cerrado: true } : null) },
+    fichadasWriter: { registrarPeriodo: async ({ periodo, fichadas }) => { guardadas.push(periodo); return { agregadas: fichadas.length, duplicadas: 0, total: fichadas.length }; } },
+  };
+  const sink = createFichadasSink({ persistencia });
+  const r = await sink([P('AA11', '2026-07-01'), P('AA12', '2026-07-02'), P('BB22', '2026-08-01')]);
+  assert.deepEqual(r, { guardadas: 1, omitidas: 2 });
+  assert.deepEqual(guardadas, ['202608']);
+});
+

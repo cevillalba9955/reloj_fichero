@@ -100,26 +100,3 @@ export function registrarFichadas({ repoDir, periodo, fichadas, now = () => new 
   renameSync(tmp, final);
   return { agregadas, duplicadas, total: acumulado.length };
 }
-
-// Lee todos los exports de sesión `fichadas-*.json` de un directorio (feature
-// 001/002) y devuelve sus registros crudos aplanados. Ignora archivos ilegibles
-// dejando constancia en `errores` (no aborta: importar es best-effort).
-export function leerExportsDeSesion({ inputDir }) {
-  let nombres;
-  try {
-    nombres = readdirSync(inputDir).filter((n) => /^fichadas-.*\.json$/.test(n));
-  } catch {
-    throw new Error(`no se pudo leer el directorio de fichadas "${inputDir}"`);
-  }
-  const registros = [];
-  const errores = [];
-  for (const nombre of nombres) {
-    try {
-      const doc = JSON.parse(readFileSync(join(inputDir, nombre), 'utf8'));
-      if (Array.isArray(doc?.records)) registros.push(...doc.records);
-    } catch {
-      errores.push(nombre);
-    }
-  }
-  return { registros, archivos: nombres.length, errores };
-}

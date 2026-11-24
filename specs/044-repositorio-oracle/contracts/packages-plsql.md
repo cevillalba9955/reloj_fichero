@@ -45,11 +45,13 @@ Los `p_*` de entrada JSON incluyen `periodo`, `legajo`, `fecha` (el package los 
 ## PKG_FICHADAS
 
 ```text
-registrar     (p_fichadas IN CLOB, p_resultado OUT CLOB)   [ {periodo, legajo, fecha, hora, metodo, rawHex} ]
-                       -> { "agregadas": n, "duplicadas": n }; dedupe por raw_hex (los sin rawHex se insertan siempre)
-listar_periodo(p_periodo IN VARCHAR2, p_legajo IN NUMBER DEFAULT NULL, p_resultado OUT CLOB)
+registrar     (p_fichadas IN CLOB, p_periodo IN VARCHAR2, p_resultado OUT CLOB)   [ {periodo, legajo, fecha, hora, metodo, rawHex} ]
+                       -> { "agregadas": n, "duplicadas": n, "total": n }; dedupe por raw_hex con IGNORE_ROW_ON_DUPKEY_INDEX
+                       (contra lo guardado y dentro del lote; los sin rawHex se insertan siempre). `total` cuenta el período
+                       de p_periodo (todos si es NULL).
+listar_periodo(p_periodo IN VARCHAR2, p_legajo IN NUMBER, p_resultado OUT CLOB)   (p_legajo NULL = todos)
                        -> [ {legajo, fecha, hora, metodo, rawHex} ] ordenadas por fecha, hora, legajo
-contar        (p_periodo IN VARCHAR2 DEFAULT NULL, p_total OUT NUMBER)    (verificación de migración y diagnóstico)
+contar        (p_periodo IN VARCHAR2, p_total OUT NUMBER)   (p_periodo NULL = todos)    (verificación de migración y diagnóstico)
 ```
 
 ## PKG_PADRON

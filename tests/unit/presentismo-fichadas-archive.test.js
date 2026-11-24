@@ -1,3 +1,4 @@
+import { leerExportsDeSesion } from '../../src/output/sesiones-export.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -6,7 +7,6 @@ import { join } from 'node:path';
 import {
   registrarFichadas,
   cargarFichadasArchivadas,
-  leerExportsDeSesion,
 } from '../../src/presentismo/adapters/file-fichadas-archive.js';
 import { createArchiveFichadasProvider } from '../../src/presentismo/adapters/archive-fichadas-provider.js';
 

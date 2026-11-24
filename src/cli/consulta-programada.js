@@ -8,8 +8,7 @@ import { createOracleRosterRepository } from '../db/oracle-roster-repository.js'
 import { createOracleActiveEmployeesProvider } from '../roster/oracle-active-employees-provider.js';
 import { createDailyCachedActiveEmployeesProvider } from '../roster/daily-cached-active-employees-provider.js';
 import { createRosterFetchLogger } from '../logging/roster-fetch-logger.js';
-import { registrarFichadas } from '../presentismo/adapters/file-fichadas-archive.js';
-import { createFilePresentismoRepository } from '../presentismo/adapters/file-presentismo-repository.js';
+import { crearPersistencia } from '../db/fabrica-persistencia.js';
 import { createPresentismoLogger } from '../presentismo/logging/presentismo-logger.js';
 import { connectSocket } from '../protocol/client.js';
 
@@ -190,8 +189,17 @@ function periodoDeFichada(fichada, now) {
 // escribe, no se pierde — las fichadas del reloj se re-reportan como
 // pendientes en el próximo ciclo), y se deja constancia en el logger si se
 // provee uno.
-export function createFichadasSink({ repoDir, now = () => new Date(), logger = null }) {
-  const repo = createFilePresentismoRepository({ repoDir });
+//
+// feature 044 (R10, FR-006/FR-007): el sink usa la persistencia de la fábrica (archivo u
+// Oracle, `PRESENTISMO_PERSISTENCIA`), o una inyectada (`persistencia`, para pruebas). Devuelve
+// `{ guardadas, omitidas }`: las `omitidas` son fichadas de un período cerrado que NO se
+// guardaron y que siguen en el reloj; el scheduler NO limpia la memoria del reloj mientras
+// haya alguna (antes se asumía que "se re-reportan", pero con la limpieza de la feature 043
+// esa suposición ya no vale). Si guardar FALLA, el error se propaga: el scheduler registra el
+// ciclo como error, no borra nada y reintenta en el ciclo siguiente (dedupe por rawHex).
+export function createFichadasSink({ repoDir, persistencia = null, now = () => new Date(), logger = null }) {
+  const { repo, fichadasWriter } =
+    persistencia ?? crearPersistencia({ env: { PRESENTISMO_REPO_DIR: repoDir }, now });
   return async function persistirFichadas(fichadas) {
     const porPeriodo = new Map();
     for (const f of fichadas) {
@@ -199,14 +207,19 @@ export function createFichadasSink({ repoDir, now = () => new Date(), logger = n
       if (!porPeriodo.has(periodo)) porPeriodo.set(periodo, []);
       porPeriodo.get(periodo).push(f);
     }
+    let guardadas = 0;
+    let omitidas = 0;
     for (const [periodo, grupo] of porPeriodo) {
       const calendario = await repo.cargarCalendario(periodo);
       if (calendario?.cerrado === true) {
         logger?.evento('fichadas_rechazadas_periodo_cerrado', { periodo, omitidas: grupo.length });
+        omitidas += grupo.length;
         continue;
       }
-      registrarFichadas({ repoDir, periodo, fichadas: grupo, now });
+      await fichadasWriter.registrarPeriodo({ periodo, fichadas: grupo, now });
+      guardadas += grupo.length;
     }
+    return { guardadas, omitidas };
   };
 }
 
@@ -266,7 +279,14 @@ export function crearServidorControl({
       }
       return responderJson(res, 200, limpieza.ok
         ? { ok: true, borrado: limpieza.borrado, fichadasDescargadas: limpieza.descargadas }
-        : { ok: false, borrado: false, fichadasDescargadas: limpieza.descargadas, motivo: limpieza.motivo });
+        : {
+          ok: false,
+          borrado: false,
+          fichadasDescargadas: limpieza.descargadas,
+          // feature 044 (R10): fichadas de períodos cerrados que no se guardaron y siguen en el reloj.
+          ...(limpieza.omitidas ? { fichadasSinGuardar: limpieza.omitidas } : {}),
+          motivo: limpieza.motivo,
+        });
     } catch (err) {
       return responderJson(res, 200, { ok: false, borrado: false, motivo: err.message });
     }
@@ -380,9 +400,16 @@ export function runService(
   // período (fuente de `calcular`). Inyectable para tests. El logger de
   // presentismo (013-reestructurar-data-periodos) deja constancia si algún
   // grupo se omite por período cerrado (FR-006).
+  //
+  // feature 044: la persistencia sale de la fábrica (`PRESENTISMO_PERSISTENCIA=archivo|oracle`).
+  // Crearla no abre conexiones (el pool de Oracle es perezoso): el servicio arranca aunque la
+  // base esté caída y cada ciclo falla (sin borrar el reloj) hasta que vuelva.
+  const persistencia = persistirFichadas
+    ? null
+    : crearPersistencia({ env: { ...process.env, PRESENTISMO_REPO_DIR: options.repoDir } });
   const sink =
     persistirFichadas ??
-    createFichadasSink({ repoDir: options.repoDir, logger: createPresentismoLogger({ logDir: options.logDir }) });
+    createFichadasSink({ persistencia, logger: createPresentismoLogger({ logDir: options.logDir }) });
 
   const handle = startService({
     host: options.host,
@@ -412,7 +439,11 @@ export function runService(
   print(`Padron de empleados activos: ${origenPadron}`);
   print(`Sondeo cada ${options.tickIntervalMs}ms; timeout por consulta ${options.timeoutMs}ms`);
   print(`Log de ciclos: ${options.logDir}`);
-  print(`Fichadas persistidas en: ${options.repoDir} (P<periodo>/fichadas.json)`);
+  print(
+    process.env.PRESENTISMO_PERSISTENCIA === 'oracle'
+      ? 'Fichadas persistidas en: Oracle (esquema DB_EMPLEADOS, tabla TM_FICHADAS)'
+      : `Fichadas persistidas en: ${options.repoDir} (P<periodo>/fichadas.json)`,
+  );
   print(formatEstadoResumen(handle.getState()));
 
   const statusTimer = setInterval(() => {
@@ -427,7 +458,8 @@ export function runService(
     controlServer?.close();
     handle.stop();
     print('Servicio detenido (una sesion en curso, si la hubiera, termina por si sola).');
-    onShutdown?.();
+    // Cierre ordenado del pool de Oracle (no-op con archivo) antes de salir.
+    Promise.resolve(persistencia?.cerrar()).catch(() => {}).finally(() => onShutdown?.());
   }
 
   process.on('SIGINT', () => shutdown('SIGINT'));

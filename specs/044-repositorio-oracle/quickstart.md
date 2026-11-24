@@ -16,7 +16,7 @@ copy docker\.env.example docker\.env        # completar ORACLE_PWD y DEV_ADMIN_P
 docker compose -f docker/compose.yaml up -d
 docker compose -f docker/compose.yaml logs -f db     # primera vez: 5-15 min hasta "DATABASE IS READY"
 ```
-**Esperado**: la base responde en `localhost:1521/FREEPDB1`.
+**Esperado**: la base responde en `localhost:1522/FREEPDB1` (la imagen Free trae la base precreada: ~1 minuto). Si `db:crear-esquema` da `ORA-01017`, falta el usuario `DEVADMIN`: correr `docker exec rs956-oracle-db bash /opt/oracle/scripts/setup/01_admin_dev.sh` (ver `db/README.md`).
 
 ## 2. Crear el esquema y la estructura (formas de vickyart)
 

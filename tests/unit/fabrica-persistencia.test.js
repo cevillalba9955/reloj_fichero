@@ -67,3 +67,26 @@ test('"oracle" exige DB_EMPLEADOS_* (fail-fast, nombra las faltantes sin valores
     },
   );
 });
+
+// feature 044 (US1) — en modo oracle las fichadas van a Oracle; el resto sigue en archivo hasta US3.
+const ENV_ORACLE = {
+  PRESENTISMO_PERSISTENCIA: 'oracle',
+  DB_EMPLEADOS_USER: 'db_empleados',
+  DB_EMPLEADOS_PASSWORD: 'secreto-xyz',
+  DB_EMPLEADOS_CONNECT_STRING: 'localhost:1522/FREEPDB1',
+};
+
+test('"oracle" con config completa: fichadas en Oracle (sin conectar al crear) y cierre ordenado', () =>
+  conDirTemporal(async (dir) => {
+    const p = crearPersistencia({ env: { ...ENV_ORACLE, PRESENTISMO_REPO_DIR: dir } });
+    assert.equal(typeof p.fichadasWriter.listarPeriodo, 'function', 'el writer es el repositorio Oracle de fichadas');
+    assert.ok(assertCumplePuerto('FichadasProvider', p.fichadasProvider));
+    assert.ok(assertCumplePuerto('PresentismoRepository', p.repo), 'el estado del período sigue en archivo hasta US3');
+    await p.cerrar(); // el pool es perezoso: cerrar sin haberlo usado no falla ni conecta
+  }));
+
+test('"archivo" también expone cerrar() (no-op)', () =>
+  conDirTemporal(async (dir) => {
+    const p = crearPersistencia({ env: { PRESENTISMO_REPO_DIR: dir } });
+    await p.cerrar();
+  }));

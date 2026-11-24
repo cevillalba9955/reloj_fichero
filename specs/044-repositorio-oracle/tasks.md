@@ -63,25 +63,27 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 ### Tests de US1 (escribir primero, deben fallar)
 
-- [ ] T020 [P] [US1] Test del repositorio de fichadas con conexión falsa (registrar agrega/duplica por `rawHex`, sin `rawHex` se inserta siempre, `obtenerFichadasDelMes` convierte hora a minutos y **no expone `rawHex`**, error de conexión → `BaseNoDisponibleError`) en `tests/unit/oracle-fichadas-repository.test.js`
-- [ ] T021 [P] [US1] Prueba contra base real de `PKG_FICHADAS` (registrar, dedupe, orden por fecha/hora/legajo, contar, índice único) en `scripts/probar-pkg-fichadas.js`
-- [ ] T022 [P] [US1] Actualizar `tests/unit/consulta-programada-fichadas-sink.test.js`: el sink devuelve `{ guardadas, omitidas }`, cuenta como omitidas las de período cerrado y lanza si la persistencia falla
-- [ ] T023 [P] [US1] Test del scheduler `tests/unit/scheduler-limpiar-memoria.test.js`: con `limpiarMemoria` **no borra** si `omitidas > 0`, si la persistencia lanzó error, o si hay ciclo en curso; sí borra si `omitidas === 0` y hubo fichadas
-- [ ] T024 [P] [US1] Test de integración `tests/integration/servicio-corte-base.integration.test.js`: base caída → ciclo `error` con `BASE_NO_DISPONIBLE`, no se envía `0xA8`; al volver la base el siguiente ciclo guarda una sola vez (reloj y base falsos)
+- [X] T020 [P] [US1] Test del repositorio de fichadas con conexión falsa (registrar agrega/duplica por `rawHex`, sin `rawHex` se inserta siempre, `obtenerFichadasDelMes` convierte hora a minutos y **no expone `rawHex`**, error de conexión → `BaseNoDisponibleError`) en `tests/unit/oracle-fichadas-repository.test.js`
+- [X] T021 [P] [US1] Prueba contra base real de `PKG_FICHADAS` (registrar, dedupe, orden por fecha/hora/legajo, contar, índice único) en `scripts/probar-pkg-fichadas.js`
+- [X] T022 [P] [US1] Actualizar `tests/unit/consulta-programada-fichadas-sink.test.js`: el sink devuelve `{ guardadas, omitidas }`, cuenta como omitidas las de período cerrado y lanza si la persistencia falla
+- [X] T023 [P] [US1] Test del scheduler `tests/unit/scheduler-limpiar-memoria.test.js`: con `limpiarMemoria` **no borra** si `omitidas > 0`, si la persistencia lanzó error, o si hay ciclo en curso; sí borra si `omitidas === 0` y hubo fichadas
+- [X] T024 [P] [US1] Test de integración `tests/integration/servicio-corte-base.integration.test.js`: base caída → ciclo `error` con `BASE_NO_DISPONIBLE`, no se envía `0xA8`; al volver la base el siguiente ciclo guarda una sola vez (reloj y base falsos)
 
 ### Implementación de US1
 
-- [ ] T025 [US1] Crear `db/ddl/02_fichadas.sql` (`TM_FICHADAS` con identidad, `ux_fichadas_raw`, `ix_fichadas_periodo_legajo`, `ck`; empieza con `DROP TABLE`, como los DDL de vickyart)
-- [ ] T026 [US1] Escribir `db/plsql/pkg_fichadas.pks` y `db/plsql/pkg_fichadas.pkb` (`registrar`, `listar_periodo`, `contar`; errores -20111/-20114; `TO_CHAR()` en NUMBER concatenados; sin COMMIT) según `contracts/packages-plsql.md`
-- [ ] T027 [US1] Implementar `src/db/oracle-fichadas-repository.js` (`registrar(fichadas)`, `listarPeriodo`, y `obtenerFichadasDelMes` con la misma conversión que `archive-fichadas-provider.js`; sin exponer `rawHex`)
-- [ ] T028 [US1] Conectar `oracle` en `src/db/fabrica-persistencia.js` para `fichadasProvider` y `fichadasWriter`
-- [ ] T029 [US1] Modificar `createFichadasSink` en `src/cli/consulta-programada.js` para usar `fichadasWriter` y devolver `{ guardadas, omitidas }` (período cerrado cuenta como omitida y se loguea como hoy); el servicio no aborta si la base no responde al arrancar
-- [ ] T030 [US1] Modificar `src/scheduling/scheduler.js` y `src/service/consulta-programada-service.js`: tomar el resultado del sink y **no ejecutar `runClearSession` si `omitidas > 0`**; registrar `ultimaLimpieza = { ok: false, borrado: false, motivo: 'N fichadas de períodos cerrados sin guardar' }`
-- [ ] T031 [US1] Mensaje de la API de control en `src/cli/consulta-programada.js` (`/limpiar-memoria`) y de la UI `frontend/src/components/PanelMemoriaReloj.jsx` para el caso "no se borró: N fichadas de períodos cerrados"; ajustar `tests/contract/control-api-memoria-reloj.test.js` y `frontend/src/components/PanelMemoriaReloj.test.jsx`
-- [ ] T032 [US1] Usar la fábrica en `src/cli/calcular-presentismo.js` (comando `importar-fichadas`) para escribir fichadas por `fichadasWriter`; mover la lectura de exportes de sesión (`leerExportsDeSesion`) fuera de `file-fichadas-archive.js` a `src/output/sesiones-export.js`
-- [ ] T033 [US1] Validar quickstart §2–§4 (esquema + `npm run db:probar` de fichadas + corte de base); anotar el resultado en `db/README.md`
+- [X] T025 [US1] Crear `db/ddl/02_fichadas.sql` (`TM_FICHADAS` con identidad, `ux_fichadas_raw`, `ix_fichadas_periodo_legajo`, `ck`; empieza con `DROP TABLE`, como los DDL de vickyart)
+- [X] T026 [US1] Escribir `db/plsql/pkg_fichadas.pks` y `db/plsql/pkg_fichadas.pkb` (`registrar`, `listar_periodo`, `contar`; errores -20111/-20114; `TO_CHAR()` en NUMBER concatenados; sin COMMIT) según `contracts/packages-plsql.md`
+- [X] T027 [US1] Implementar `src/db/oracle-fichadas-repository.js` (`registrar(fichadas)`, `listarPeriodo`, y `obtenerFichadasDelMes` con la misma conversión que `archive-fichadas-provider.js`; sin exponer `rawHex`)
+- [X] T028 [US1] Conectar `oracle` en `src/db/fabrica-persistencia.js` para `fichadasProvider` y `fichadasWriter`
+- [X] T029 [US1] Modificar `createFichadasSink` en `src/cli/consulta-programada.js` para usar `fichadasWriter` y devolver `{ guardadas, omitidas }` (período cerrado cuenta como omitida y se loguea como hoy); el servicio no aborta si la base no responde al arrancar
+- [X] T030 [US1] Modificar `src/scheduling/scheduler.js` y `src/service/consulta-programada-service.js`: tomar el resultado del sink y **no ejecutar `runClearSession` si `omitidas > 0`**; registrar `ultimaLimpieza = { ok: false, borrado: false, motivo: 'N fichadas de períodos cerrados sin guardar' }`
+- [X] T031 [US1] Mensaje de la API de control en `src/cli/consulta-programada.js` (`/limpiar-memoria`) y de la UI `frontend/src/components/PanelMemoriaReloj.jsx` para el caso "no se borró: N fichadas de períodos cerrados"; ajustar `tests/contract/control-api-memoria-reloj.test.js` y `frontend/src/components/PanelMemoriaReloj.test.jsx`
+- [X] T032 [US1] Usar la fábrica en `src/cli/calcular-presentismo.js` (comando `importar-fichadas`) para escribir fichadas por `fichadasWriter`; mover la lectura de exportes de sesión (`leerExportsDeSesion`) fuera de `file-fichadas-archive.js` a `src/output/sesiones-export.js`
+- [X] T033 [US1] Validar quickstart §2–§4 (esquema + `npm run db:probar` de fichadas + corte de base); anotar el resultado en `db/README.md` — hecho contra Oracle Free real: `scripts/probar-pkg-fichadas.js` 20/20 y `tests/integration/fichadas-oracle.integration.test.js` (corte real con conexión rechazada) 2/2
 
 **Checkpoint**: las fichadas se guardan en Oracle sin pérdida ni duplicados; el bug de la 043 queda corregido. Entregable por sí solo (con el resto aún en archivos).
+
+> **Agregados durante la implementación de US1** (no estaban en la lista original): `src/db/llamar-package.js` (helper único de binds, con su test `tests/unit/db-llamar-package.test.js`), `src/presentismo/adapters/fichadas-dominio.js` (conversión fichada→dominio compartida por archivo y Oracle), `tests/helpers/registro-fichada.js` (+ su test) y `tests/integration/fichadas-oracle.integration.test.js` (contra base real, solo con `DB_EMPLEADOS_PRUEBAS=1`). Además: `getUltimoDetalle()` en el scheduler para que el motivo de un fallo llegue al usuario (el `ultimoCiclo` nunca llevaba `detail`), y cierre ordenado del pool en el servicio, el CLI y la web.
 
 ---
 
@@ -232,6 +234,7 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 - [ ] T100 [P] Correr la suite completa `node --test`, `cd frontend && npx vitest run` y `npm run db:probar`; resolver cualquier fallo (el fallo previo de `GET /api/motivos-ausencia` es ajeno: documentarlo si persiste)
 - [ ] T101 [P] Revisión de la PR según la constitución: `grep` de SQL/`oracledb` fuera de `src/db/` y `scripts/`, packages sin lógica de dominio ni `COMMIT`, ningún log con credenciales, `raw_hex` o nombres; adjuntar el resultado a la descripción
+- [ ] T103 [P] Optimizar la lectura de fichadas por legajo: `FichadasProvider.obtenerFichadasDelMes(legajo, periodo)` se llama una vez por legajo (~500 por pantalla) y cuesta ~4,8 ms c/u contra Oracle (≈ 2,4 s en serie, sobre el objetivo de 2 s de SC-006), mientras que traer el período completo (22.000 filas) en una sola llamada cuesta ~215 ms. Opción recomendada: caché por período en `src/db/oracle-fichadas-repository.js`, **versionada** por `(COUNT, MAX(id))` de `TM_FICHADAS` para ese período (una consulta liviana por llamada) y no por TTL, para que "Consultar reloj" siga viendo las fichadas nuevas al instante. Medir antes/después; el puerto del dominio no cambia
 - [ ] T102 Abrir la PR con la descripción: orden de despliegue (base → migración → aplicación), plan de reversión (tag `snapshot-pre-oracle-2026-11-24` + zip), límites conocidos; tras el merge, eliminar la rama y etiquetar `v2.0.0`
 
 ---

@@ -8,7 +8,7 @@ import { createFileVacacionesRepository } from '../presentismo/adapters/file-vac
 import { createPresentismoLogger } from '../presentismo/logging/presentismo-logger.js';
 import { createCalcularPresentismoService } from '../presentismo/service/calcular-presentismo-service.js';
 import { createFilePadronCategoryProvider } from '../presentismo/adapters/file-padron-category-provider.js';
-import { createArchiveFichadasProvider } from '../presentismo/adapters/archive-fichadas-provider.js';
+import { crearPersistencia } from '../db/fabrica-persistencia.js';
 import { createLocalFileActiveEmployeesProvider } from '../roster/local-file-active-employees-provider.js';
 import { createConsultarRelojCliente } from '../presentismo/service/consultar-reloj-cliente.js';
 import { crearSincronizadorPadron } from './padron-sync.js';
@@ -113,7 +113,10 @@ export function crearContextoWeb(env = process.env) {
   // cada llamada (research.md §5), nunca un `filePath` fijo cacheado al
   // arrancar el servidor.
   const categoryProvider = createFilePadronCategoryProvider({ repoDir });
-  const fichadasProvider = createArchiveFichadasProvider({ repoDir });
+  // feature 044: las fichadas salen de la fábrica de persistencia (`PRESENTISMO_PERSISTENCIA`):
+  // archivo por defecto, Oracle con `oracle` (el resto del estado migra en US3).
+  const persistencia = crearPersistencia({ env: { ...env, PRESENTISMO_REPO_DIR: repoDir } });
+  const fichadasProvider = persistencia.fichadasProvider;
   const activeEmployeesProvider = createLocalFileActiveEmployeesProvider({ repoDir });
   const consultarReloj = createConsultarRelojCliente({ baseUrl: controlUrl });
   // fix vacaciones — sincroniza el padrón (legajo+categoría+nombre+fechaIngreso)
@@ -146,6 +149,8 @@ export function crearContextoWeb(env = process.env) {
     // pinchado al período (categoría desde el padrón de ese período, FR-005) y
     // necesita el mismo provider de fichadas por período.
     fichadasProvider,
+    // Cierre ordenado del pool de Oracle (no-op con archivo), lo llama el servidor al apagarse.
+    cerrarPersistencia: persistencia.cerrar,
     activeEmployeesProvider,
     consultarReloj,
     sincronizarPadronOracle,

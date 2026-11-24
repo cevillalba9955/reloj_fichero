@@ -9,8 +9,8 @@ import {
   createFilePadronCategoryProvider,
   guardarSnapshotPadron,
 } from '../presentismo/adapters/file-padron-category-provider.js';
-import { createArchiveFichadasProvider } from '../presentismo/adapters/archive-fichadas-provider.js';
-import { registrarFichadas, leerExportsDeSesion } from '../presentismo/adapters/file-fichadas-archive.js';
+import { crearPersistencia } from '../db/fabrica-persistencia.js';
+import { leerExportsDeSesion } from '../output/sesiones-export.js';
 import { Clasificacion, mesActualPeriodo, exigirPeriodoAbierto } from '../presentismo/domain/calendario-mes.js';
 import { rutaCarpetaPeriodo, ARCHIVO_PADRON } from '../presentismo/domain/periodo-storage.js';
 import { parseHoraMinuto, formatHoraMinuto } from '../presentismo/domain/tiempo.js';
@@ -107,6 +107,14 @@ function rutaRepoDir(args) {
   return resolver(args['repo-dir'], 'PRESENTISMO_REPO_DIR', './data/presentismo');
 }
 
+// feature 044: persistencia de la fábrica (`PRESENTISMO_PERSISTENCIA=archivo|oracle`), una por
+// invocación del CLI; `main()` la cierra al terminar (el pool de Oracle mantendría vivo el proceso).
+let persistenciaCompartida = null;
+function persistenciaDe(args) {
+  persistenciaCompartida ??= crearPersistencia({ env: { ...process.env, PRESENTISMO_REPO_DIR: rutaRepoDir(args) } });
+  return persistenciaCompartida;
+}
+
 function construirServicio(args, { categoryProvider = null } = {}) {
   const repoDir = rutaRepoDir(args);
   const logDir = resolver(args['log-dir'], 'PRESENTISMO_LOG_DIR', './logs');
@@ -117,7 +125,7 @@ function construirServicio(args, { categoryProvider = null } = {}) {
   // Las fichadas del cálculo salen del archivo acumulativo por período
   // (poblado con `importar-fichadas`). Si el período no fue importado, el
   // provider devuelve lista vacía y el cálculo procede sin fichadas.
-  const fichadasProvider = createArchiveFichadasProvider({ repoDir });
+  const fichadasProvider = persistenciaDe(args).fichadasProvider;
 
   return createCalcularPresentismoService({ repo, categoriasConfig, logger, categoryProvider, fichadasProvider });
 }
@@ -312,7 +320,8 @@ async function cmdImportarFichadas(args) {
   // fichadas a un período cerrado se rechaza, igual que cualquier otra
   // escritura. No pasa por el servicio (registrarFichadas es de más bajo
   // nivel), así que la guarda se agrega acá, en el punto de entrada.
-  const calendarioActual = await createFilePresentismoRepository({ repoDir }).cargarCalendario(periodo);
+  const persistencia = persistenciaDe(args);
+  const calendarioActual = await persistencia.repo.cargarCalendario(periodo);
   if (calendarioActual) exigirPeriodoAbierto(calendarioActual);
 
   const { registros, archivos, errores } = leerExportsDeSesion({ inputDir });
@@ -320,7 +329,7 @@ async function cmdImportarFichadas(args) {
   const delPeriodo = registros.filter((r) => typeof r.fecha === 'string' && r.fecha.startsWith(prefijoFecha));
   const sinFecha = registros.filter((r) => r.fecha == null).length;
 
-  const { agregadas, duplicadas, total } = registrarFichadas({ repoDir, periodo, fichadas: delPeriodo });
+  const { agregadas, duplicadas, total } = await persistencia.fichadasWriter.registrarPeriodo({ periodo, fichadas: delPeriodo });
 
   // Registro correlacionable en el log (sin datos crudos, Principio V).
   const logDir = resolver(args['log-dir'], 'PRESENTISMO_LOG_DIR', './logs');
@@ -334,7 +343,10 @@ async function cmdImportarFichadas(args) {
   });
 
   console.log(`Fichadas importadas al período ${periodo}: +${agregadas} nuevas (${duplicadas} duplicadas) → ${total} en total`);
-  console.log(`  origen: ${archivos} archivo(s) de sesión en ${inputDir} → ${repoDir}/P${periodo}/fichadas.json`);
+  const destino = process.env.PRESENTISMO_PERSISTENCIA === 'oracle'
+    ? 'Oracle (TM_FICHADAS)'
+    : `${repoDir}/P${periodo}/fichadas.json`;
+  console.log(`  origen: ${archivos} archivo(s) de sesión en ${inputDir} → ${destino}`);
   if (sinFecha > 0) console.log(`  ⚠ ${sinFecha} fichada(s) sin fecha no se pudieron imputar a un período (omitidas)`);
   if (errores.length > 0) console.log(`  ⚠ ${errores.length} archivo(s) ilegibles omitidos: ${errores.join(', ')}`);
 }
@@ -448,8 +460,10 @@ async function main() {
     await handler(parseArgs(resto));
   } catch (err) {
     console.error(`Error: ${err.message}`);
+    await persistenciaCompartida?.cerrar().catch(() => {});
     process.exit(1);
   }
+  await persistenciaCompartida?.cerrar();
 }
 
 main();

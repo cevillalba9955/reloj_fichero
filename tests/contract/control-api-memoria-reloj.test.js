@@ -52,6 +52,18 @@ test('POST /limpiar-memoria → si el ciclo falló antes, no borra y devuelve el
   );
 });
 
+test('POST /limpiar-memoria → fichadas de período cerrado sin guardar: no borra e informa cuántas', async () => {
+  const limpieza = {
+    ok: false, borrado: false, descargadas: 3, omitidas: 2,
+    motivo: '2 fichada(s) de períodos cerrados sin guardar; no se borró la memoria del reloj',
+  };
+  await conControl({ limpiarMemoria: async () => ({ ciclo: { resultado: 'success' }, limpieza }) }, async (base) => {
+    const [status, body] = await post(base, '/limpiar-memoria');
+    assert.equal(status, 200);
+    assert.deepEqual(body, { ok: false, borrado: false, fichadasDescargadas: 3, fichadasSinGuardar: 2, motivo: limpieza.motivo });
+  });
+});
+
 test('POST /limpiar-memoria → ciclo en curso: no borra', async () => {
   await conControl(
     { limpiarMemoria: async () => ({ ciclo: { resultado: 'omitido' }, limpieza: null }) },
