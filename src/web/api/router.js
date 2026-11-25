@@ -73,7 +73,10 @@ async function leerBodyJson(req) {
   }
 }
 
-export function createRouter() {
+// feature 044 (US4): `antesDeCadaRequest` corre dentro del contexto del request y antes del handler
+// (el servidor refresca ahí el ConfigStore). Si falla (base caída) el request responde 503 y no se
+// sirve configuración vieja.
+export function createRouter({ antesDeCadaRequest = null } = {}) {
   const rutas = [];
 
   function add(method, pattern, handler) {
@@ -99,6 +102,7 @@ export function createRouter() {
               ? await leerBodyJson(req)
               : null;
           const query = Object.fromEntries(url.searchParams.entries());
+          if (antesDeCadaRequest) await antesDeCadaRequest();
           const resultado = await ruta.handler({ params, query, body, req });
           enviarJson(res, resultado.status ?? 200, resultado.body);
         } catch (err) {

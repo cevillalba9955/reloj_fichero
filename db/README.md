@@ -71,3 +71,20 @@ por el patrón N+1 del cálculo (una lectura por legajo): ver T103 (caché con a
 una llamada (`listarPeriodo`): 215 ms. La lectura por legajo en serie supera el objetivo de 2 s (SC-006): ver T103.
 
 **Desviaciones respecto del contrato original**: `PKG_FICHADAS.registrar` recibe además `p_periodo` (acota el `total`; con un lote vacío no habría otra forma de saber qué período contar) y los parámetros `p_legajo`/`p_periodo` de `listar_periodo`/`contar` no tienen `DEFAULT` (el adaptador siempre los pasa). La unicidad se resuelve con `INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX */`, que cubre duplicados dentro del mismo lote.
+
+### US4 — Configuración, roles y parámetros del servicio (T058–T072), 2026-11-25 — mismo entorno
+
+| Objeto / prueba | Resultado |
+|---|---|
+| `db/ddl/05_configuracion.sql` (`TM_CONFIGURACION`, `ck_config_clave`, `trg_config_touch`) | ✅ compila y corre (aplicado con `db:aplicar`, sin recrear las demás tablas) |
+| `db/plsql/pkg_configuracion` (`obtener`, `guardar`, `tokens`) | ✅ compila sin errores |
+| `scripts/probar-pkg-configuracion.js` | ✅ 18/18 (alta sin token, token obligatorio -20143, conflicto, 4 escritores con el mismo token: 1 gana, `tokens`, shape guard -20141 y `ck_config_clave`, acentos, ConfigStore refrescando entre dos "pestañas"). Respalda y restaura lo que hubiera en la tabla |
+| `tests/integration/web-oracle.integration.test.js` | ✅ 7/7 (agrega: Configuración en Oracle — alta del documento `servicio` sin token, 412 sin token, `controlPort` → 400, dos pestañas → 409 conservando lo de la primera, y los valores persisten en una app nueva = reinicio). Siembra `TM_CONFIGURACION` con `tests/helpers/configuracion-oracle.js` y la restaura al final |
+| Quickstart §7 (conflicto en Configuración) | ✅ cubierto por la prueba de integración anterior y por `tests/contract/web-api-configuracion.test.js` (modo archivo: mismo contrato, token = hash del contenido) |
+| Quickstart §8 (persistencia tras reinicio; `.env` viejo) | ✅ web: ver integración. Servicio: con `servicio.host = 10.20.30.40` en la base y `FICHADAS_HOST=192.168.0.99` en el entorno, el arranque usa el de la base y avisa "FICHADAS_HOST=… del entorno ya no se usa: rige …" |
+
+**Diseño (research.md R6/R7)**: el `ConfigStore` (`src/db/oracle-config-store.js`; en modo archivo, `src/config/archivo-config-store.js`) guarda un snapshot por clave y el router lo refresca al inicio de cada request con un solo `PKG_CONFIGURACION.tokens` (solo relee la clave cuyo token cambió). Si la base cae, el refresco falla (503) y el snapshot queda invalidado: ningún getter sirve configuración vieja. `esquemaSemanal` pasa a ser una vista viva (antes se fijaba al arrancar la web): un esquema editado rige para los calendarios que se generen después, sin reiniciar.
+
+**Precedencia del servicio de fichadas en modo `oracle`**: argumento CLI > documento `servicio` de la base > default. Las `FICHADAS_*` editables ya no se leen (aviso si difieren). Si la base no responde al arrancar, el servicio avisa y reintenta cada 10 s (no aborta). `FICHADAS_CONTROL_PORT` sigue en el entorno.
+
+**Ojo, transitorio hasta US2/US5**: en modo `oracle` la web necesita `categorias`, `motivos-ausencia` y `vacaciones` en `TM_CONFIGURACION` (sin ellos, las pantallas que los usan fallan con "Falta la configuración … en la base"); `roles` y `servicio` caen a sus defaults. Los cargan la migración (US2) o `db:sembrar` (US5).

@@ -142,24 +142,24 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 ### Tests de US4 (escribir primero, deben fallar)
 
-- [ ] T058 [P] [US4] Test del `ConfigStore` con conexión falsa (getters **síncronos** tras `refrescar()`, refresco solo si cambió el token, escritura con token, conflicto, base caída → 503 sin servir configuración vieja) en `tests/unit/oracle-config-store.test.js`
-- [ ] T059 [P] [US4] Prueba contra base real de `PKG_CONFIGURACION` (alta sin token, token obligatorio si existe, conflicto, `tokens`, `ck_config_clave`) en `scripts/probar-pkg-configuracion.js`
-- [ ] T060 [P] [US4] Actualizar `tests/contract/web-api-configuracion.test.js`: `GET` devuelve `token`, `PUT/POST` exigen `?token=` (412 sin token, 409 con token viejo), `controlPort` rechazado con `400 CONFIGURACION_INVALIDA`
-- [ ] T061 [P] [US4] Test de precedencia de parámetros del servicio (argumento CLI > base > default; aviso si `FICHADAS_*` del entorno difiere; reintento si la base no responde, sin abortar) en `tests/unit/consulta-programada-parametros.test.js`
-- [ ] T062 [P] [US4] Tests de frontend: `frontend/src/api/configuracion-client.test.js` (guarda y envía `token`, maneja 409/412), `frontend/src/components/FormularioConexionReloj.test.jsx` (sin `controlPort`, aviso de conflicto), `TablaMotivosAusencia.test.jsx`, `FormularioCategoriasModalidades.test.jsx`
+- [X] T058 [P] [US4] Test del `ConfigStore` con conexión falsa (getters **síncronos** tras `refrescar()`, refresco solo si cambió el token, escritura con token, conflicto, base caída → 503 sin servir configuración vieja) en `tests/unit/oracle-config-store.test.js`
+- [X] T059 [P] [US4] Prueba contra base real de `PKG_CONFIGURACION` (alta sin token, token obligatorio si existe, conflicto, `tokens`, `ck_config_clave`) en `scripts/probar-pkg-configuracion.js`
+- [X] T060 [P] [US4] Actualizar `tests/contract/web-api-configuracion.test.js`: `GET` devuelve `token`, `PUT/POST` exigen `?token=` (412 sin token, 409 con token viejo), `controlPort` rechazado con `400 CONFIGURACION_INVALIDA`
+- [X] T061 [P] [US4] Test de precedencia de parámetros del servicio (argumento CLI > base > default; aviso si `FICHADAS_*` del entorno difiere; reintento si la base no responde, sin abortar) en `tests/unit/consulta-programada-parametros.test.js`
+- [X] T062 [P] [US4] Tests de frontend: `frontend/src/api/configuracion-client.test.jsx` (`.jsx` para que `node --test` de la raíz no lo tome; guarda y envía `token`, maneja 409/412), `frontend/src/components/FormularioConexionReloj.test.jsx` (sin `controlPort`, aviso de conflicto), `TablaMotivosAusencia.test.jsx`, `FormularioCategoriasModalidades.test.jsx`
 
 ### Implementación de US4
 
-- [ ] T063 [US4] Crear `db/ddl/05_configuracion.sql` (`TM_CONFIGURACION`, `ck_config_clave`, `trg_config_touch`)
-- [ ] T064 [US4] Escribir `db/plsql/pkg_configuracion.pks` y `.pkb` (`obtener`, `guardar`, `tokens`; -20141…-20143)
-- [ ] T065 [P] [US4] Extraer los validadores de parámetros de `src/config/env-file.js` (`CAMPOS`, defaults, validaciones, sin `controlPort`) a `src/config/parametros-servicio.js` (puro, sin I/O de archivos)
-- [ ] T066 [US4] Implementar `src/db/oracle-config-store.js` (snapshot en memoria por clave, `refrescar()` por `tokens`, objetos `categoriasConfig`, `motivosAusenciaConfig`, `vacacionesConfig`, `rolesConfig` con la **misma interfaz** que arma hoy `wiring.js`, y `guardar(clave, valor, token, usuario)`; reutiliza `parse*Config` existentes)
-- [ ] T067 [US4] Llamar `await ctx.configStore.refrescar()` al inicio de cada request en `src/web/api/router.js` y construir el store en `src/web/wiring.js` (reemplaza las lecturas de `config/*.json` y `rolesConfigPath`); `PRESENTISMO_RESUMEN_PERIODO` pasa a leerse del documento `servicio`
-- [ ] T068 [US4] Reescribir `src/web/api/configuracion-handlers.js` sobre el `ConfigStore` (lectura con `token`, escritura con `?token=`, sin `controlPort`, sin `env-file.js`; mantiene el aviso de reinicio)
-- [ ] T069 [US4] Leer los parámetros del servicio desde la base al arrancar en `src/cli/consulta-programada.js` (precedencia `argumento > base > default`, aviso por variables legadas distintas, reintento si la base no responde)
-- [ ] T070 [P] [US4] Ajustar `frontend/src/api/configuracion-client.js` (token por documento, `409`/`412`) y los formularios `frontend/src/components/FormularioConexionReloj.jsx` (quitar `controlPort`), `TablaMotivosAusencia.jsx`, `FormularioCategoriasModalidades.jsx` (aviso "Otro usuario modificó esta configuración" y recarga)
-- [ ] T071 [US4] Verificar que `tests/unit/autorizacion.test.js`, `tests/unit/roles-config.test.js` y `tests/contract/web-api-acl.test.js` siguen pasando con `rolesConfig` del `ConfigStore` (sin tocar `src/web/acl/autorizacion.js`)
-- [ ] T072 [US4] Validar quickstart §7 (conflicto en Configuración) y §8 (persistencia tras reinicio); anotar resultados en `db/README.md`
+- [X] T063 [US4] Crear `db/ddl/05_configuracion.sql` (`TM_CONFIGURACION`, `ck_config_clave`, `trg_config_touch`)
+- [X] T064 [US4] Escribir `db/plsql/pkg_configuracion.pks` y `.pkb` (`obtener`, `guardar`, `tokens`; -20141…-20143)
+- [X] T065 [P] [US4] Extraer los validadores de parámetros de `src/config/env-file.js` (`CAMPOS`, defaults, validaciones, sin `controlPort`) a `src/config/parametros-servicio.js` (puro, sin I/O de archivos)
+- [X] T066 [US4] Implementar `src/db/oracle-config-store.js` (snapshot en memoria por clave, `refrescar()` por `tokens`, objetos `categoriasConfig`, `motivosAusenciaConfig`, `vacacionesConfig`, `rolesConfig` con la **misma interfaz** que arma hoy `wiring.js`, y `guardar(clave, valor, token, usuario)`; reutiliza `parse*Config` existentes)
+- [X] T067 [US4] Llamar `await ctx.configStore.refrescar()` al inicio de cada request en `src/web/api/router.js` y construir el store en `src/web/wiring.js` (reemplaza las lecturas de `config/*.json` y `rolesConfigPath`); `PRESENTISMO_RESUMEN_PERIODO` pasa a leerse del documento `servicio`
+- [X] T068 [US4] Reescribir `src/web/api/configuracion-handlers.js` sobre el `ConfigStore` (lectura con `token`, escritura con `?token=`, sin `controlPort`, sin `env-file.js`; mantiene el aviso de reinicio)
+- [X] T069 [US4] Leer los parámetros del servicio desde la base al arrancar en `src/cli/consulta-programada.js` (precedencia `argumento > base > default`, aviso por variables legadas distintas, reintento si la base no responde)
+- [X] T070 [P] [US4] Ajustar `frontend/src/api/configuracion-client.js` (token por documento, `409`/`412`) y los formularios `frontend/src/components/FormularioConexionReloj.jsx` (quitar `controlPort`), `TablaMotivosAusencia.jsx`, `FormularioCategoriasModalidades.jsx` (aviso "Otro usuario modificó esta configuración" y recarga)
+- [X] T071 [US4] Verificar que `tests/unit/autorizacion.test.js`, `tests/unit/roles-config.test.js` y `tests/contract/web-api-acl.test.js` siguen pasando con `rolesConfig` del `ConfigStore` (sin tocar `src/web/acl/autorizacion.js`)
+- [X] T072 [US4] Validar quickstart §7 (conflicto en Configuración) y §8 (persistencia tras reinicio); anotar resultados en `db/README.md`
 
 **Checkpoint**: configuración, roles y parámetros del servicio en la base; el dominio y la ACL no cambiaron.
 

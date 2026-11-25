@@ -10,6 +10,7 @@ import { crearPool } from '../../src/db/pool.js';
 import { readDbEmpleadosConfig } from '../../src/db/config-empleados.js';
 import { Clasificacion, generarCalendario, mesActualPeriodo } from '../../src/presentismo/domain/calendario-mes.js';
 import { rolesPermisivoPath } from '../helpers/acl-entorno.js';
+import { sembrarConfiguracionOracle } from '../helpers/configuracion-oracle.js';
 
 // feature 044 (US3, T057) — La WEB COMPLETA en modo Oracle contra una base REAL: períodos, padrón,
 // justificaciones, cierre con informe, vacaciones, escritores simultáneos (sin actualizaciones
@@ -34,6 +35,7 @@ let base;
 let persistencia;
 let pool;
 let creoPadronActual = false;
+let restaurarConfiguracion = null;
 const logDir = hayBase ? mkdtempSync(join(tmpdir(), 'web-oracle-log-')) : null;
 
 function envWeb(extra = {}) {
@@ -72,6 +74,8 @@ before(async () => {
   if (!hayBase) return;
   pool = crearPool({ config: readDbEmpleadosConfig(process.env) });
   persistencia = crearPersistencia({ env: envWeb() });
+  // US4: en modo oracle la configuración (categorías, motivos, vacaciones, roles) sale de la base.
+  restaurarConfiguracion = await sembrarConfiguracionOracle(pool);
   await limpiar();
   await persistencia.repo.guardarCalendario(generarCalendario(P1, ESQUEMA));
   // El padrón del MES EN CURSO es el que usan el provider de categorías y la frontera de generación.
@@ -94,6 +98,7 @@ after(async () => {
   server?.close();
   await appPrincipal?.cerrar(); // la app tiene su propio pool de Oracle: sin cerrarlo el proceso no termina
   await limpiar();
+  await restaurarConfiguracion?.();
   await persistencia.cerrar();
   await pool.cerrar();
   rmSync(logDir, { recursive: true, force: true });
@@ -174,6 +179,52 @@ test('vacaciones: el listado y el historial de un legajo se leen y se escriben e
   assert.equal(sLegajo, 200, JSON.stringify(legajo));
   const enBase = await persistencia.vacacionesRepo.cargarLegajo(LEGAJOS[0]);
   assert.equal(typeof enBase.saldo, 'number');
+});
+
+// US4 (T072, quickstart §7/§8): la página Configuración guarda en TM_CONFIGURACION con token.
+test('configuración en Oracle: se conserva tras reiniciar la web; dos pestañas → 409; controlPort rechazado', { skip: omitir }, async () => {
+  const put = (ruta, token, cuerpo) => fetch(`${base}${ruta}?token=${encodeURIComponent(token ?? '')}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+  }).then(json);
+
+  // Parámetros del servicio: no hay documento todavía → el primer guardado es un alta (sin token).
+  const [s0, reloj0] = await get('/api/configuracion/reloj');
+  assert.equal(s0, 200);
+  assert.equal(reloj0.token, null);
+  const [s1, reloj1] = await put('/api/configuracion/reloj', null, { host: '10.1.2.3', port: 5010, resumenPeriodo: 'QUINCENAL' });
+  assert.equal(s1, 200, JSON.stringify(reloj1));
+  assert.ok(reloj1.token);
+  const [sSin] = await put('/api/configuracion/reloj', null, { port: 5011 });
+  assert.equal(sSin, 412, 'con el documento ya creado, el token es obligatorio');
+  const [sCp, cp] = await put('/api/configuracion/reloj', reloj1.token, { controlPort: 5006 });
+  assert.equal(sCp, 400);
+  assert.equal(cp.error.codigo, 'CONFIGURACION_INVALIDA');
+
+  // Motivos: dos pestañas con el mismo token.
+  const [, motivos] = await get('/api/configuracion/motivos-ausencia');
+  const id = motivos.motivos[0].id;
+  const [sA, a] = await put(`/api/configuracion/motivos-ausencia/${id}`, motivos.token, { etiqueta: 'Pestaña A' });
+  assert.equal(sA, 200, JSON.stringify(a));
+  const [sB, b] = await put(`/api/configuracion/motivos-ausencia/${id}`, motivos.token, { etiqueta: 'Pestaña B' });
+  assert.equal(sB, 409);
+  assert.equal(b.error.codigo, 'CONFLICTO_CONCURRENCIA');
+
+  // "Reinicio": una app nueva (otro pool, otro ConfigStore) lee lo guardado.
+  const otraApp = crearApp({ env: envWeb() });
+  const otro = createServer((req, res) => otraApp(req, res).catch((e) => { res.writeHead(500); res.end(String(e)); }));
+  await new Promise((resolve) => otro.listen(0, '127.0.0.1', resolve));
+  try {
+    const url = `http://127.0.0.1:${otro.address().port}`;
+    const reloj = await (await fetch(`${url}/api/configuracion/reloj`)).json();
+    assert.equal(reloj.host, '10.1.2.3');
+    assert.equal(reloj.port, 5010);
+    assert.ok(!('controlPort' in reloj));
+    const m = await (await fetch(`${url}/api/configuracion/motivos-ausencia`)).json();
+    assert.equal(m.motivos.find((x) => x.id === id).etiqueta, 'Pestaña A', 'se conserva lo de la primera pestaña');
+  } finally {
+    otro.close();
+    await otraApp.cerrar();
+  }
 });
 
 test('base caída: la web responde 503 BASE_NO_DISPONIBLE con mensaje claro y sin credenciales', { skip: omitir }, async () => {

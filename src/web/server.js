@@ -58,7 +58,7 @@ async function servirEstatico(req, res) {
 // Crea la app (router + estáticos) sin escuchar todavía: útil para tests.
 export function crearApp({ env = process.env } = {}) {
   const ctx = crearContextoWeb(env);
-  const router = createRouter();
+  const router = createRouter({ antesDeCadaRequest: () => ctx.configStore.refrescar() });
   registrarRutas(router, ctx);
   registrarRutasFichadasHoy(router, ctx);
   registrarRutasResumenPeriodo(router, ctx);

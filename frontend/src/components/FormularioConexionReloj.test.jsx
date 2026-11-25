@@ -15,7 +15,6 @@ const RELOJ = {
   entradaHora: '07:00',
   entradaDuracion: 30,
   fullHandshake: false,
-  controlPort: null,
   resumenPeriodo: 'MENSUAL',
 };
 
@@ -86,4 +85,24 @@ test('un error al guardar se muestra sin perder los datos cargados', async () =>
 
   expect(await screen.findByText(/No se pudo guardar: puerto inválido/)).toBeInTheDocument();
   expect(screen.getByDisplayValue('10.0.0.5')).toBeInTheDocument();
+});
+
+// feature 044 (US4, T062)
+test('ya no ofrece editar el puerto del servidor de control', async () => {
+  render(<FormularioConexionReloj cliente={clienteMock()} />);
+  await screen.findByDisplayValue('10.0.0.5');
+  expect(screen.queryByLabelText(/servidor de control/i)).not.toBeInTheDocument();
+});
+
+test('conflicto al guardar: avisa que otro usuario modificó la configuración y recarga', async () => {
+  const user = userEvent.setup();
+  const error = Object.assign(new Error('Otro usuario modificó esta configuración. Se recargaron los datos: revisalos y repetí el cambio.'), { conflicto: true });
+  const cliente = clienteMock({ guardarReloj: vi.fn().mockRejectedValue(error) });
+  render(<FormularioConexionReloj cliente={cliente} />);
+
+  await screen.findByDisplayValue('10.0.0.5');
+  await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+  expect(await screen.findByText(/Otro usuario modificó esta configuración/)).toBeInTheDocument();
+  await waitFor(() => expect(cliente.obtenerReloj).toHaveBeenCalledTimes(2));
 });

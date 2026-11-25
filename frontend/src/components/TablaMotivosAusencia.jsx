@@ -6,6 +6,10 @@ import Dialogo from './Dialogo.jsx';
 // (incluye inactivos), alta, edición de etiqueta/tipoPago, y activar/
 // desactivar (nunca borrado, FR-009). El `id` es inmutable una vez creado
 // (FR-010): no se edita en el diálogo de edición.
+//
+// feature 044 (US4): si otro usuario guardó el catálogo antes (conflicto),
+// se cierra el diálogo, se avisa "Otro usuario modificó esta configuración"
+// y se recarga el catálogo vigente.
 
 function FormularioMotivo({ motivo, onGuardar, onCancelar }) {
   const [form] = Form.useForm();
@@ -94,14 +98,24 @@ export default function TablaMotivosAusencia({ cliente }) {
       await cargar();
     } catch (err) {
       setErrorAccion(err.message);
+      if (err.conflicto) await cargar();
     }
   }
 
   async function guardarDesdeDialogo(valores) {
-    if (dialogo.modo === 'alta') {
-      await cliente.crearMotivo(valores);
-    } else {
-      await cliente.editarMotivo(dialogo.motivo.id, valores);
+    setErrorAccion(null);
+    try {
+      if (dialogo.modo === 'alta') {
+        await cliente.crearMotivo(valores);
+      } else {
+        await cliente.editarMotivo(dialogo.motivo.id, valores);
+      }
+    } catch (err) {
+      if (!err.conflicto) throw err; // el diálogo muestra el error y queda abierto
+      setDialogo(null);
+      setErrorAccion(err.message);
+      await cargar();
+      return;
     }
     setDialogo(null);
     await cargar();

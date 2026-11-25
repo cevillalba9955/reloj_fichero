@@ -161,6 +161,8 @@ function FormularioCategoria({ codigo, modalidadActual, opcionesModalidad, onGua
   );
 }
 
+// feature 044 (US4): ante un conflicto (otro usuario guardó el documento de
+// categorías antes) se cierra el diálogo, se avisa y se recargan los datos.
 export default function FormularioCategoriasModalidades({ cliente }) {
   const [estado, setEstado] = useState({ tipo: 'cargando' });
   const [diasSeleccionados, setDiasSeleccionados] = useState([]);
@@ -194,6 +196,7 @@ export default function FormularioCategoriasModalidades({ cliente }) {
       await cargar();
     } catch (err) {
       setAvisoEsquema({ tipo: 'error', mensaje: err.message });
+      if (err.conflicto) await cargar();
     } finally {
       setGuardandoEsquema(false);
     }
@@ -206,27 +209,45 @@ export default function FormularioCategoriasModalidades({ cliente }) {
       await cargar();
     } catch (err) {
       setErrorAccion(err.message);
+      if (err.conflicto) await cargar();
     }
   }
 
-  async function guardarModalidadDesdeDialogo(valores) {
-    if (dialogoModalidad.modo === 'alta') {
-      await cliente.crearModalidad(valores);
-    } else {
-      await cliente.editarModalidad(dialogoModalidad.nombre, valores);
+  // Corre la escritura de un diálogo; ante conflicto cierra el diálogo, avisa
+  // y recarga. Cualquier otro error lo muestra el propio diálogo.
+  async function escribirDesdeDialogo(escritura, cerrar) {
+    setErrorAccion(null);
+    try {
+      await escritura();
+    } catch (err) {
+      if (!err.conflicto) throw err;
+      cerrar();
+      setErrorAccion(err.message);
+      await cargar();
+      return;
     }
-    setDialogoModalidad(null);
+    cerrar();
     await cargar();
   }
 
-  async function guardarCategoriaDesdeDialogo(valores) {
-    if (dialogoCategoria.modo === 'alta') {
-      await cliente.crearCategoria(valores);
-    } else {
-      await cliente.editarCategoria(dialogoCategoria.codigo, { modalidad: valores.modalidad });
-    }
-    setDialogoCategoria(null);
-    await cargar();
+  function guardarModalidadDesdeDialogo(valores) {
+    return escribirDesdeDialogo(
+      () =>
+        dialogoModalidad.modo === 'alta'
+          ? cliente.crearModalidad(valores)
+          : cliente.editarModalidad(dialogoModalidad.nombre, valores),
+      () => setDialogoModalidad(null),
+    );
+  }
+
+  function guardarCategoriaDesdeDialogo(valores) {
+    return escribirDesdeDialogo(
+      () =>
+        dialogoCategoria.modo === 'alta'
+          ? cliente.crearCategoria(valores)
+          : cliente.editarCategoria(dialogoCategoria.codigo, { modalidad: valores.modalidad }),
+      () => setDialogoCategoria(null),
+    );
   }
 
   if (estado.tipo === 'cargando') {

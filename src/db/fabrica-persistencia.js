@@ -17,6 +17,8 @@ import { createOracleFichadasRepository } from './oracle-fichadas-repository.js'
 import { createOraclePresentismoRepository } from './oracle-presentismo-repository.js';
 import { createOracleVacacionesRepository } from './oracle-vacaciones-repository.js';
 import { createOraclePadronRepository } from './oracle-padron-repository.js';
+import { createOracleConfigStore } from './oracle-config-store.js';
+import { createArchivoConfigStore } from '../config/archivo-config-store.js';
 
 // feature 044 (plan.md, research.md R11) — Fábrica de persistencia: único punto que decide
 // qué adaptadores usa cada proceso (web, servicio de fichadas, CLI) según
@@ -32,7 +34,11 @@ import { createOraclePadronRepository } from './oracle-padron-repository.js';
 //     de archivo,
 //   - `cerrar()`: cierre ordenado del pool (no-op en `archivo`).
 //   { repo, vacacionesRepo, fichadasProvider, fichadasWriter, categoryProvider,
-//     activeEmployeesProvider, padron, cerrar }
+//     activeEmployeesProvider, padron, crearConfigStore, cerrar }
+//
+// `crearConfigStore({ rutas, modoResumenPeriodo })` (US4): configuración funcional, roles y parámetros
+// del servicio (ver src/config/config-store-comun.js). En `archivo` usa `rutas` (config/*.json y
+// `.env`); en `oracle` los ignora y lee TM_CONFIGURACION.
 //
 // `fichadasWriter.registrarPeriodo({ periodo, fichadas, now? })` →
 //   Promise<{ agregadas, duplicadas, total }>  (dedupe por rawHex).
@@ -81,6 +87,7 @@ function crearPersistenciaArchivo(env, { now }) {
     categoryProvider: createFilePadronCategoryProvider({ repoDir, now }),
     activeEmployeesProvider: createLocalFileActiveEmployeesProvider({ repoDir, now }),
     padron: crearPadronArchivo({ repoDir, now }),
+    crearConfigStore: ({ rutas, modoResumenPeriodo } = {}) => createArchivoConfigStore({ rutas, modoResumenPeriodo }),
   };
 }
 
@@ -106,6 +113,7 @@ function crearPersistenciaOracle(env, { now }) {
       guardarSnapshot: (datos) => padron.guardarSnapshot(datos),
       categoryProviderDePeriodo: (periodo) => createOraclePadronRepository({ pool, now, periodo }),
     },
+    crearConfigStore: () => createOracleConfigStore({ pool }),
   };
 }
 

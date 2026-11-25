@@ -125,7 +125,9 @@ test('US2: rol editor completa una corrección de punta a punta; Configuración 
 test('US3: rol configurador guarda un cambio en Configuración y persiste', async () => {
   const e = await entorno();
   try {
-    const res = await fetch(`${e.base}/api/configuracion/reloj`, {
+    // feature 044 (US4): la escritura lleva el token leído con el GET del documento.
+    const { token } = await (await fetch(`${e.base}/api/configuracion/reloj`, { headers: { 'X-Apex-Rol': 'RRHH_ADMIN' } })).json();
+    const res = await fetch(`${e.base}/api/configuracion/reloj?token=${encodeURIComponent(token)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', 'X-Apex-Rol': 'RRHH_ADMIN' },
       body: JSON.stringify({ host: '10.0.0.9', port: 5005 }),

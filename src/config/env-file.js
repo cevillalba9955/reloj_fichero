@@ -1,5 +1,5 @@
 import { readFileSync, existsSync, writeFileSync, renameSync } from 'node:fs';
-import { parseHoraMinuto } from '../presentismo/domain/tiempo.js';
+import { CAMPOS_SERVICIO } from './parametros-servicio.js';
 
 // feature 014 (contracts/env-config.schema.md) — Lectura/escritura de los
 // parámetros de `.env` editables desde la página de Configuración. Preserva
@@ -14,88 +14,53 @@ function fail(campo, msg) {
   throw err;
 }
 
-function validarEntero(campo, valor, { min = -Infinity, max = Infinity } = {}) {
-  const n = Number(valor);
-  if (!Number.isInteger(n)) fail(campo, `debe ser un entero (recibido "${valor}")`);
-  if (n < min || n > max) fail(campo, `debe estar entre ${min} y ${max} (recibido ${n})`);
-}
-
 function parseBooleano(valor) {
   return valor === true || valor === 'true' || valor === '1';
 }
 
-const RESUMEN_PERIODO_VALORES = new Set(['MENSUAL', 'QUINCENAL']);
+// feature 044 (US4, T065): la validación de cada parámetro vive en `parametros-servicio.js` (puro,
+// compartido con el ConfigStore y el arranque del servicio). Acá solo se mapea campo camelCase ↔
+// clave del `.env` y se parsea el texto crudo. `FICHADAS_CONTROL_PORT` sigue siendo del entorno
+// (excepción de arranque, FR-004) y ya no se edita desde la página.
+function validarConCampo(campo, clave) {
+  return (v) => {
+    try {
+      CAMPOS_SERVICIO[campo].validar(v);
+    } catch (err) {
+      fail(clave, err.message.replace(/^"[^"]*":\s*/, ''));
+    }
+  };
+}
 
-// Cada campo: `default` (valor si la clave falta en el archivo), `parsear`
-// (string crudo del archivo → valor tipado) y `validar` (valor tipado
-// recibido de la UI → lanza si es inválido; nunca se llega a escribir si
-// alguna validación falla, FR-004).
+const numeroO = (campo) => (raw) => (raw !== undefined ? Number(raw) : CAMPOS_SERVICIO[campo].default);
+
+const PARSEAR_POR_CAMPO = {
+  host: (raw) => raw ?? '',
+  port: numeroO('port'),
+  timeoutMs: numeroO('timeoutMs'),
+  tickIntervalMs: numeroO('tickIntervalMs'),
+  statusIntervalMs: numeroO('statusIntervalMs'),
+  entradaHora: (raw) => raw ?? CAMPOS_SERVICIO.entradaHora.default,
+  entradaDuracion: numeroO('entradaDuracion'),
+  fullHandshake: (raw) => parseBooleano(raw ?? false),
+  resumenPeriodo: (raw) => (raw ? raw.toUpperCase() : CAMPOS_SERVICIO.resumenPeriodo.default),
+};
+
+// Cada clave del `.env`: `default`, `parsear` (string crudo → valor tipado) y `validar` (valor
+// tipado recibido → lanza si es inválido; nunca se escribe si alguna validación falla, FR-004).
 const CAMPOS = {
-  FICHADAS_HOST: {
-    default: '',
-    parsear: (raw) => raw ?? '',
-    validar: (v) => {
-      if (typeof v !== 'string' || v.trim() === '') fail('FICHADAS_HOST', 'no puede estar vacío');
-    },
-  },
-  FICHADAS_PORT: {
-    default: 5005,
-    parsear: (raw) => (raw !== undefined ? Number(raw) : 5005),
-    validar: (v) => validarEntero('FICHADAS_PORT', v, { min: 1, max: 65535 }),
-  },
-  FICHADAS_TIMEOUT_MS: {
-    default: 5000,
-    parsear: (raw) => (raw !== undefined ? Number(raw) : 5000),
-    validar: (v) => validarEntero('FICHADAS_TIMEOUT_MS', v, { min: 1 }),
-  },
-  FICHADAS_TICK_INTERVAL_MS: {
-    default: 5 * 60 * 1000,
-    parsear: (raw) => (raw !== undefined ? Number(raw) : 5 * 60 * 1000),
-    validar: (v) => validarEntero('FICHADAS_TICK_INTERVAL_MS', v, { min: 1 }),
-  },
-  FICHADAS_STATUS_INTERVAL_MS: {
-    default: 60 * 1000,
-    parsear: (raw) => (raw !== undefined ? Number(raw) : 60 * 1000),
-    validar: (v) => validarEntero('FICHADAS_STATUS_INTERVAL_MS', v, { min: 1 }),
-  },
-  FICHADAS_ENTRADA_HORA: {
-    default: '07:00',
-    parsear: (raw) => raw ?? '07:00',
-    validar: (v) => {
-      try {
-        parseHoraMinuto(v);
-      } catch {
-        fail('FICHADAS_ENTRADA_HORA', `formato inválido "${v}" (se espera HH:MM)`);
-      }
-    },
-  },
-  FICHADAS_ENTRADA_DURACION: {
-    default: 30,
-    parsear: (raw) => (raw !== undefined ? Number(raw) : 30),
-    validar: (v) => validarEntero('FICHADAS_ENTRADA_DURACION', v, { min: 0 }),
-  },
-  FICHADAS_FULL_HANDSHAKE: {
-    default: false,
-    parsear: (raw) => parseBooleano(raw ?? false),
-    validar: (v) => {
-      if (typeof v !== 'boolean') fail('FICHADAS_FULL_HANDSHAKE', 'debe ser booleano');
-    },
-  },
+  ...Object.fromEntries(Object.entries(CAMPOS_SERVICIO).map(([campo, def]) => [
+    def.variableLegada,
+    { default: def.default, parsear: PARSEAR_POR_CAMPO[campo], validar: validarConCampo(campo, def.variableLegada) },
+  ])),
   FICHADAS_CONTROL_PORT: {
     default: null,
     parsear: (raw) => (raw !== undefined && raw !== '' ? Number(raw) : null),
     validar: (v) => {
       if (v === null || v === undefined) return;
-      validarEntero('FICHADAS_CONTROL_PORT', v, { min: 1, max: 65535 });
-    },
-  },
-  PRESENTISMO_RESUMEN_PERIODO: {
-    default: 'MENSUAL',
-    parsear: (raw) => (raw ? raw.toUpperCase() : 'MENSUAL'),
-    validar: (v) => {
-      if (!RESUMEN_PERIODO_VALORES.has(v)) {
-        fail('PRESENTISMO_RESUMEN_PERIODO', `debe ser MENSUAL o QUINCENAL (recibido "${v}")`);
-      }
+      const n = Number(v);
+      if (!Number.isInteger(n)) fail('FICHADAS_CONTROL_PORT', `debe ser un entero (recibido "${v}")`);
+      if (n < 1 || n > 65535) fail('FICHADAS_CONTROL_PORT', `debe estar entre 1 y 65535 (recibido ${n})`);
     },
   },
 };
