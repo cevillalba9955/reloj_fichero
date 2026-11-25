@@ -9,6 +9,7 @@ Especificación: [`../specs/044-repositorio-oracle/`](../specs/044-repositorio-o
 (`data-model.md`, `contracts/packages-plsql.md`, `quickstart.md`).
 
 Guía operativa (crear, instalar, actualizar, verificar): [`docs/despliegue-bd.md`](../docs/despliegue-bd.md).
+Diagramas (casos de uso, dominio, DER, secuencias): [`docs/modelo-del-sistema.md`](../docs/modelo-del-sistema.md).
 
 ## Estructura
 
