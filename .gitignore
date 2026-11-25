@@ -23,3 +23,5 @@ config/*.bak-*
 /data/
 # Docker de desarrollo de la base (feature 044): credenciales locales, no se versionan.
 docker/.env
+# deploy/actualizar.sh (feature 044): marca de "la base primero" pendiente.
+.rs956-base-pendiente

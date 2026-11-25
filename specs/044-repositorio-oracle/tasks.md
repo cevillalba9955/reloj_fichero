@@ -173,17 +173,17 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 ### Tests de US5
 
-- [ ] T073 [P] [US5] Test de los scripts de despliegue (orden de `db/ddl` y `db/plsql` en `02_actualizar_codigo.sql`, guarda de `01_instalacion_inicial.sql` que aborta si hay `TM_PERIODOS`, y que los `DROP TABLE` solo existen en `db/ddl/`) en `tests/unit/despliegue-db.test.js`
-- [ ] T074 [P] [US5] Test de `scripts/sembrar-configuracion.js` con conexión falsa (insert-si-no-existe de `categorias`, `motivos-ausencia`, `vacaciones`, `roles`, `servicio` desde `config/*.example.json`; segunda corrida no pisa nada) en `tests/unit/sembrar-configuracion.test.js`
+- [X] T073 [P] [US5] Test de los scripts de despliegue (orden de `db/ddl` y `db/plsql` en `02_actualizar_codigo.sql`, guarda de `01_instalacion_inicial.sql` que aborta si hay `TM_PERIODOS`, y que los `DROP TABLE` solo existen en `db/ddl/`) en `tests/unit/despliegue-db.test.js`
+- [X] T074 [P] [US5] Test de `scripts/sembrar-configuracion.js` con conexión falsa (insert-si-no-existe de `categorias`, `motivos-ausencia`, `vacaciones`, `roles`, `servicio` desde `config/*.example.json`; segunda corrida no pisa nada) en `tests/unit/sembrar-configuracion.test.js`
 
 ### Implementación de US5
 
-- [ ] T075 [US5] Escribir `deploy/db/01_instalacion_inicial.sql` (guarda: aborta si ya hay tablas; ejecuta los `db/ddl/*.sql` y delega en 02) y `deploy/db/02_actualizar_codigo.sql` (`@@` de cada package en orden; no destructivo)
-- [ ] T076 [P] [US5] Escribir `deploy/db/verificar.sql` (lista tablas, packages y objetos `INVALID`) y completar `db/README.md` (orden de despliegue, convenciones, desviaciones, revisión de PR con los `grep` del contrato)
-- [ ] T077 [P] [US5] Crear `deploy/db/migraciones/README.md` (reglas de vickyart: numeración, idempotentes, sin `DROP TABLE`, cabecera, `COMMIT`, antes de `02`) con la tabla de registro de aplicadas vacía
-- [ ] T078 [US5] Implementar `scripts/sembrar-configuracion.js` (carga la configuración inicial desde `config/*.example.json` en `TM_CONFIGURACION` solo si no existe la clave; para instalaciones nuevas sin migración) y el script npm `db:sembrar`
-- [ ] T079 [P] [US5] Escribir `docs/despliegue-bd.md` (crear esquema como DBA, instalar, verificar, actualizar, migraciones, "la base primero") y modificar `deploy/actualizar.sh` para recordar/avisar el orden base → aplicación
-- [ ] T080 [US5] Validar quickstart §2 completo en una base vacía; ajustar el §8 del quickstart reemplazando el ejemplo "`001_*.sql`" por una migración de prueba temporal creada con `scripts/aplicar-sql.js`
+- [X] T075 [US5] Escribir `deploy/db/01_instalacion_inicial.sql` (guarda: aborta si ya hay tablas; ejecuta los `db/ddl/*.sql` y delega en 02) y `deploy/db/02_actualizar_codigo.sql` (`@@` de cada package en orden; no destructivo)
+- [X] T076 [P] [US5] Escribir `deploy/db/verificar.sql` (lista tablas, packages y objetos `INVALID`) y completar `db/README.md` (orden de despliegue, convenciones, desviaciones, revisión de PR con los `grep` del contrato)
+- [X] T077 [P] [US5] Crear `deploy/db/migraciones/README.md` (reglas de vickyart: numeración, idempotentes, sin `DROP TABLE`, cabecera, `COMMIT`, antes de `02`) con la tabla de registro de aplicadas vacía
+- [X] T078 [US5] Implementar `scripts/sembrar-configuracion.js` (carga la configuración inicial desde `config/*.example.json` en `TM_CONFIGURACION` solo si no existe la clave; para instalaciones nuevas sin migración) y el script npm `db:sembrar`
+- [X] T079 [P] [US5] Escribir `docs/despliegue-bd.md` (crear esquema como DBA, instalar, verificar, actualizar, migraciones, "la base primero") y modificar `deploy/actualizar.sh` para recordar/avisar el orden base → aplicación
+- [X] T080 [US5] Validar quickstart §2 completo en una base vacía; ajustar el §8 del quickstart reemplazando el ejemplo "`001_*.sql`" por una migración de prueba temporal creada con `scripts/aplicar-sql.js`
 
 **Checkpoint**: instalación y actualización reproducibles y documentadas.
 

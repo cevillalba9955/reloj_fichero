@@ -8,8 +8,7 @@ DDL de estado final en `db/ddl/` y migraciones numeradas en `deploy/db/migracion
 Especificación: [`../specs/044-repositorio-oracle/`](../specs/044-repositorio-oracle/)
 (`data-model.md`, `contracts/packages-plsql.md`, `quickstart.md`).
 
-> Este README se completa en la tarea T076 (orden de despliegue, convenciones, desviaciones y
-> revisión de PR). Hasta entonces, ver `quickstart.md`.
+Guía operativa (crear, instalar, actualizar, verificar): [`docs/despliegue-bd.md`](../docs/despliegue-bd.md).
 
 ## Estructura
 
@@ -21,6 +20,62 @@ Especificación: [`../specs/044-repositorio-oracle/`](../specs/044-repositorio-o
 | `deploy/db/` | `00_crear_esquema`, `01_instalacion_inicial`, `02_actualizar_codigo`, `verificar` |
 | `deploy/db/migraciones/` | Migraciones incrementales numeradas e idempotentes (nunca `DROP TABLE`) |
 | `docker/` | Oracle Free para desarrollo (sin ORDS ni APEX) |
+
+## Orden de despliegue
+
+1. `deploy/db/00_crear_esquema.sql` — DBA, una vez (usuario + grants; idempotente).
+2. `deploy/db/01_instalacion_inicial.sql` — una vez: guarda (aborta si hay tablas `TM_*`),
+   `db/ddl/01…05` en orden de nombre, y delega en `02`.
+3. `deploy/db/02_actualizar_codigo.sql` — todas las `.pks` y después todas las `.pkb`;
+   `COMMIT`; `verificar.sql`. Es lo único que se corre en una versión que solo cambia packages.
+4. En una base con datos, los cambios de tabla van como `deploy/db/migraciones/NNN_*.sql`
+   (idempotentes, sin `DROP TABLE`), **antes** de `02`.
+5. **La base primero**, la aplicación después (`deploy/actualizar.sh` se detiene si la versión
+   cambia `db/` y no se confirmó con `--base-actualizada`).
+
+Al agregar un DDL o un package hay que sumarlo a `01`/`02` y a `verificar.sql`:
+`tests/unit/despliegue-db.test.js` falla si alguno quedó afuera o fuera de orden.
+
+## Convenciones
+
+- **Tablas `TM_*`**: columnas de clave para buscar (`periodo`, `legajo`, `fecha`, `clave`) y el
+  objeto de dominio entero como `CLOB IS JSON` (misma forma que el JSON de archivo).
+- **Token optimista** = `updated_at` (`TIMESTAMP(6)` UTC que mantiene un trigger `trg_*_touch`),
+  como texto `YYYY-MM-DD"T"HH24:MI:SS.FF6"Z"`. Con fila previa el token es obligatorio
+  (`-20xx3` → 412); distinto del vigente → `p_conflicto = TRUE` (→ 409). El token se compara en el
+  `WHERE` del propio `UPDATE` (seguro con escritores simultáneos).
+- **Packages `PKG_*`: solo persistencia** (DML, JSON y shape guard). Sin reglas de negocio ni
+  `COMMIT`: la transacción es de la sesión Node (`pool.ejecutar`). Operaciones de varias filas
+  con `SAVEPOINT`; la validación de forma va ANTES del savepoint.
+- **Errores**: `RAISE_APPLICATION_ERROR(-201x1…-201x4, JSON {error, campo, mensaje})`;
+  `src/db/errores.js` los traduce a errores tipados y el router a 400/409/412/503.
+- **Parámetros**: CLOB de entrada/salida con JSON plano; `OUT BOOLEAN` para
+  `p_encontrado`/`p_conflicto` (`llamarPackage` los adapta).
+- **Scripts `.sql`**: escritos para sqlcl/SQL*Plus (`/` cierra bloques, `@@` incluye relativo);
+  `scripts/_sqlrun.js` los corre igual por oracledb.
+
+## Revisión de PR
+
+Además de los tests (que automatizan esto en `tests/unit/arquitectura-db.test.js` y
+`tests/unit/despliegue-db.test.js`):
+
+```bash
+grep -nEi 'esquemaSemanal|resolverModalidad|aperturaOficial|cierreOficial|margenAperturaMin|margenCierreMin|tipoPago' db/plsql/*.pkb   # vacío: sin reglas de dominio
+grep -nE '\bCOMMIT\b|\bROLLBACK\b( +[^T]|$)' db/plsql/*.pkb                                                                      # vacío: solo ROLLBACK TO SAVEPOINT
+grep -rnE '^[^-]*\bDROP\s+TABLE' --include='*.sql' --include='*.pks' --include='*.pkb' deploy/db db/plsql                       # vacío: DROP solo en db/ddl/
+```
+
+- ¿Cambió una tabla existente? → migración nueva en `deploy/db/migraciones/` + registro en su README.
+- ¿Package nuevo o cambiado? → `npm run db:probar` contra la base de desarrollo y anotar el resultado abajo.
+
+## Desviaciones respecto del contrato original
+
+- `PKG_FICHADAS.registrar` recibe además `p_periodo`; `listar_periodo`/`contar` sin `DEFAULT` (ver US1 abajo).
+- Conflicto de token como `p_conflicto = TRUE` (no como excepción `-20x02`); la unicidad llega como
+  ORA-00001 (`IntegridadError`), los `-20x04` quedan reservados.
+- `01_instalacion_inicial.sql` no exige `USER = 'DB_EMPLEADOS'` (vickyart sí): solo rechaza `SYS`/`SYSTEM`,
+  para poder validarlo sobre un esquema de prueba vacío. La guarda real es "no hay tablas `TM_*`".
+- `db/tests/` (utPLSQL) queda vacío: las pruebas contra base real son `scripts/probar-pkg-*.js`.
 
 ## Entorno de desarrollo (Docker)
 
@@ -88,3 +143,21 @@ una llamada (`listarPeriodo`): 215 ms. La lectura por legajo en serie supera el 
 **Precedencia del servicio de fichadas en modo `oracle`**: argumento CLI > documento `servicio` de la base > default. Las `FICHADAS_*` editables ya no se leen (aviso si difieren). Si la base no responde al arrancar, el servicio avisa y reintenta cada 10 s (no aborta). `FICHADAS_CONTROL_PORT` sigue en el entorno.
 
 **Ojo, transitorio hasta US2/US5**: en modo `oracle` la web necesita `categorias`, `motivos-ausencia` y `vacaciones` en `TM_CONFIGURACION` (sin ellos, las pantallas que los usan fallan con "Falta la configuración … en la base"); `roles` y `servicio` caen a sus defaults. Los cargan la migración (US2) o `db:sembrar` (US5).
+
+### US5 — Despliegue de la base (T073–T080), 2026-11-25 — mismo entorno
+
+Validado sobre un esquema **vacío y temporal** (`DB_EMPLEADOS_T080`, creado y borrado para la prueba; `DB_EMPLEADOS` no se tocó):
+
+| Paso | Resultado |
+|---|---|
+| `01_instalacion_inicial.sql` por Node (`db:instalar`) | ✅ 11 tablas + 5 packages; `verificar.sql` OK (todos `VALID`, sin errores) |
+| `db:instalar` otra vez | ✅ aborta con `ORA-20901 … ya tiene 11 tablas TM_*` sin tocar nada |
+| `db:sembrar` dos veces | ✅ 1ª: siembra las 5 claves (avisa que falta la IP del reloj); 2ª: "ya existían" las 5, no toca nada |
+| Migración de prueba temporal idempotente (`ALTER TABLE … ADD` con chequeo) aplicada 2 veces | ✅ sin error; la configuración sembrada sigue intacta |
+| `db:actualizar-codigo` (`02`) después de la migración | ✅ verificación OK |
+| `01_instalacion_inicial.sql` con **SQL*Plus real** (el cliente del DBA) sobre el esquema recreado vacío | ✅ `OK: 11 tablas, 5 packages válidos…`; la segunda corrida sale con código ≠ 0 y `ORA-20901` |
+| `deploy/actualizar.sh` en un sandbox (repos git temporales, npm/systemctl falsos) | ✅ 7/7: sin cambios de base sigue; con cambios en `db/` se detiene y lista los archivos; la marca persiste en la re-corrida; `--base-actualizada` la borra y sigue; opción desconocida → 2 |
+
+**Hallazgo**: SQL*Plus sin `NLS_LANG` graba cada letra acentuada de los fuentes UTF-8 como dos caracteres de reemplazo
+(`DUMP` = `ef bf bd ef bf bd` en vez de `c3 a1`). Documentado en `docs/despliegue-bd.md`: `NLS_LANG=.AL32UTF8` antes de correr.
+Por Node (oracledb) no pasa.

@@ -4,10 +4,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { listarDdl, listarPackages, prepararCrearEsquema } from '../../scripts/_despliegue.js';
-import { partirSql } from '../../scripts/_sqlrun.js';
+import { partirSql, expandirIncludes } from '../../scripts/_sqlrun.js';
 
 // feature 044 (T015; se amplía en T073) — Lógica pura del despliegue de DB_EMPLEADOS:
 // orden de los DDL y de los packages, y preparación de 00_crear_esquema.sql.
+// T073 (US5): 01/02 incluyen TODOS los DDL y packages en orden, la guarda de 01 va antes de
+// cualquier DROP, y la expansión de `@@` del runner.
 
 function raizTemporal(archivos) {
   const raiz = mkdtempSync(join(tmpdir(), 'despliegue-db-'));
@@ -90,4 +92,75 @@ test('los DROP TABLE solo existen en db/ddl/ (nunca en deploy/db/ ni en db/plsql
     }
   }
   assert.deepEqual(infractores, [], 'DROP TABLE fuera de db/ddl/: pierde datos en una base ya instalada');
+});
+
+// --- T073 (US5): 01_instalacion_inicial.sql y 02_actualizar_codigo.sql ---------------------
+
+const RAIZ = join(import.meta.dirname, '..', '..');
+const DEPLOY = join(RAIZ, 'deploy', 'db');
+
+// Rutas (relativas a la raíz, con "/") de las líneas `@@` de un script, en orden.
+function includes(archivo) {
+  return readFileSync(join(DEPLOY, archivo), 'utf8')
+    .split(/\r?\n/)
+    .map((l) => /^\s*@@\s*(\S+)/.exec(l)?.[1])
+    .filter(Boolean)
+    .map((r) => join(DEPLOY, r).slice(RAIZ.length + 1).replace(/\\/g, '/'));
+}
+const relativas = (rutas) => rutas.map((r) => r.slice(RAIZ.length + 1).replace(/\\/g, '/'));
+
+test('01_instalacion_inicial.sql incluye TODOS los db/ddl/*.sql en orden y después delega en 02', () => {
+  const inc = includes('01_instalacion_inicial.sql');
+  assert.deepEqual(inc.filter((r) => r.startsWith('db/ddl/')), relativas(listarDdl(RAIZ)));
+  assert.equal(inc.at(-1), 'deploy/db/02_actualizar_codigo.sql');
+});
+
+test('02_actualizar_codigo.sql incluye TODOS los packages (especificaciones antes que cuerpos) y verifica', () => {
+  const inc = includes('02_actualizar_codigo.sql');
+  assert.deepEqual(inc.filter((r) => r.startsWith('db/plsql/')), relativas(listarPackages(RAIZ)));
+  assert.equal(inc.at(-1), 'deploy/db/verificar.sql');
+  assert.doesNotMatch(readFileSync(join(DEPLOY, '02_actualizar_codigo.sql'), 'utf8'), /db\/ddl\//, '02 no toca tablas');
+});
+
+test('01: la guarda (aborta si hay tablas TM_*) es la PRIMERA sentencia, antes de cualquier DROP', () => {
+  const sentencias = partirSql(expandirIncludes(join(DEPLOY, '01_instalacion_inicial.sql')));
+  const guarda = sentencias[0];
+  assert.match(guarda, /^DECLARE/);
+  assert.match(guarda, /user_tables/i);
+  assert.match(guarda, /TM\\_%/);
+  assert.match(guarda, /-20901/);
+  const primerDrop = sentencias.findIndex((s) => /DROP TABLE/i.test(s));
+  assert.ok(primerDrop > 0, 'los DROP (de db/ddl) vienen después de la guarda');
+  assert.ok(sentencias.some((s) => /CREATE OR REPLACE PACKAGE BODY PKG_CONFIGURACION/i.test(s)), 'incluye los packages vía 02');
+  assert.match(sentencias.at(-1), /^DECLARE[\s\S]*-20912/, 'termina con la verificación');
+});
+
+test('verificar.sql enumera todas las tablas TM_* de db/ddl', () => {
+  const ddl = listarDdl(RAIZ).map((r) => readFileSync(r, 'utf8')).join('\n');
+  const tablas = [...ddl.matchAll(/CREATE TABLE (tm_[a-z_]+)/gi)].map((m) => m[1].toUpperCase());
+  const verificar = readFileSync(join(DEPLOY, 'verificar.sql'), 'utf8');
+  const faltan = tablas.filter((t) => !verificar.includes(`'${t}'`));
+  assert.deepEqual(faltan, [], 'tablas sin verificar');
+  assert.match(verificar, new RegExp(`exigir\\(n, ${tablas.length},`), 'el mínimo exigido coincide con la cantidad de tablas');
+});
+
+test('expandirIncludes: @@ relativo al archivo que incluye, anidado, y detecta ciclos', () => {
+  const raiz = raizTemporal({
+    'a/principal.sql': 'SELECT 1 FROM dual;\n@@sub/uno.sql\n@@../b/dos.sql',
+    'a/sub/uno.sql': 'SELECT 2 FROM dual;',
+    'b/dos.sql': '@@tres.sql',
+    'b/tres.sql': 'SELECT 3 FROM dual;',
+    'c/x.sql': '@@y.sql',
+    'c/y.sql': '@@x.sql',
+  });
+  try {
+    assert.deepEqual(partirSql(expandirIncludes(join(raiz, 'a', 'principal.sql'))), ['SELECT 1 FROM dual', 'SELECT 2 FROM dual', 'SELECT 3 FROM dual']);
+    assert.throws(() => expandirIncludes(join(raiz, 'c', 'x.sql')), /include circular: x\.sql -> y\.sql -> x\.sql/);
+  } finally {
+    rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+test('partirSql ignora COLUMN y DEFINE (comandos de SQL*Plus de verificar.sql / 01)', () => {
+  assert.deepEqual(partirSql('COLUMN name FORMAT A28\nSET DEFINE OFF\nDEFINE x = 1\nSELECT 1 FROM dual;'), ['SELECT 1 FROM dual']);
 });

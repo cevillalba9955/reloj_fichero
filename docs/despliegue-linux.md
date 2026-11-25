@@ -24,6 +24,11 @@ sudo deploy/actualizar.sh            # actualización (§7 + §8.8): pull, deps,
 # Ambos aceptan --sin-web para desplegar solo el servicio de fichadas.
 ```
 
+> **Base de datos (feature 044):** el estado vive en el esquema Oracle `DB_EMPLEADOS`. Su
+> instalación y actualización están en [`despliegue-bd.md`](despliegue-bd.md). **La base
+> primero**: si una versión cambia `db/`, `actualizar.sh` se detiene antes de reiniciar los
+> servicios hasta que se aplique la base y se vuelva a correr con `--base-actualizada`.
+
 Queda manual (el script lo detecta y avisa):
 
 - **Editar `.env`** con la IP real del reloj (`FICHADAS_HOST`) y demás valores de §3. En la

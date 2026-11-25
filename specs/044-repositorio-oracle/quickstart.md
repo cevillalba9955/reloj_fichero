@@ -25,7 +25,10 @@ npm run db:crear-esquema      # deploy/db/00_crear_esquema.sql  (como DBA; idemp
 npm run db:instalar           # 01_instalacion_inicial.sql + 02_actualizar_codigo.sql (aborta si ya hay tablas)
 npm run db:verificar          # lista objetos y marca inválidos
 ```
-**Esperado**: 12 tablas `TM_*`, 5 packages `VALID`, sin objetos inválidos. Re-ejecutar `db:instalar` falla con el mensaje de guarda (no borra datos).
+**Esperado**: 11 tablas `TM_*` (12 cuando US2 agregue `TM_MIGRACION_ARCHIVOS`), 5 packages `VALID`, sin objetos inválidos
+(`verificar.sql` falla si falta alguno). Re-ejecutar `db:instalar` falla con `ORA-20901` (guarda) y no borra datos.
+Instalación nueva sin archivos que migrar: `npm run db:sembrar` carga la configuración inicial; una segunda corrida no cambia nada.
+Los mismos `01`/`02` los corre el DBA con sqlcl/SQL*Plus (`docs/despliegue-bd.md`).
 
 ## 3. Pruebas de la capa de persistencia contra la base real (Principio IV)
 
@@ -74,7 +77,10 @@ npm run db:comparar-resultados     # calcula presentismo / resumen / informe de 
 
 - Editar categorías, motivos, vacaciones y parámetros del reloj; reiniciar web y servicio → los valores se conservan. Un `.env` viejo con
   `FICHADAS_HOST` distinto al de la base produce un aviso al arrancar y se usa el de la base.
-- Aplicar una migración de ejemplo (`deploy/db/migraciones/001_*.sql`) dos veces → sin error y sin perder datos.
+- Crear una migración de prueba **temporal** e idempotente (p. ej. `ALTER TABLE tm_configuracion ADD (nota_prueba VARCHAR2(20))`
+  dentro de un chequeo de `user_tab_columns`, fuera del repositorio) y aplicarla dos veces con
+  `npm run db:aplicar -- <ruta>` sobre un esquema de prueba → sin error y sin perder datos. Después, `npm run db:actualizar-codigo`
+  termina con la verificación OK.
 
 ## 9. US6 — Retiro de archivos (SC-008)
 
