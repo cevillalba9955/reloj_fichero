@@ -1,0 +1,18 @@
+{
+  "generadoEn": "1999-01-02T10:00:00.000Z",
+  "vista": null,
+  "empleados": [
+    {
+      "legajo": 9100001,
+      "categoria": "ADMIN",
+      "nombre": "Pérez, Ana",
+      "fechaIngreso": "1990-03-01"
+    },
+    {
+      "legajo": 9100002,
+      "categoria": "ADMIN",
+      "nombre": "Gómez, Iñaki",
+      "fechaIngreso": "1995-07-15"
+    }
+  ]
+}

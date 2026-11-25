@@ -57,20 +57,39 @@ CREATE OR REPLACE PACKAGE BODY PKG_FICHADAS AS
       INTO l_lote
       FROM JSON_TABLE(p_fichadas, '$[*]' COLUMNS (periodo VARCHAR2(20) PATH '$.periodo'));
 
-    -- IGNORE_ROW_ON_DUPKEY_INDEX: una fila cuyo raw_hex ya existe (en la tabla o antes en el
-    -- mismo lote) se ignora en vez de abortar toda la sentencia. SQL%ROWCOUNT cuenta solo las
-    -- filas realmente insertadas.
+    -- (1) Con raw_hex: primero se descartan los repetidos DENTRO del lote (ROW_NUMBER) y después
+    -- IGNORE_ROW_ON_DUPKEY_INDEX ignora los que ya están en la tabla (o que otra sesión acaba de
+    -- confirmar) en vez de abortar la sentencia. SQL%ROWCOUNT cuenta solo las insertadas.
+    -- (2) Sin raw_hex (fichadas importadas): se insertan siempre, en una sentencia aparte.
+    -- Corrección (US2): con el hint y un repetido dentro del mismo lote en UNA sola sentencia,
+    -- Oracle descartaba también la fila sin raw_hex y la contaba como duplicada.
     INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(tm_fichadas(raw_hex)) */ INTO tm_fichadas
            (periodo, legajo, fecha, hora, metodo, raw_hex)
-    SELECT jt.periodo, jt.legajo, jt.fecha, jt.hora, jt.metodo, jt.raw_hex
+    SELECT periodo, legajo, fecha, hora, metodo, raw_hex
+      FROM (SELECT jt.*, ROW_NUMBER() OVER (PARTITION BY jt.raw_hex ORDER BY jt.n) AS rn
+              FROM JSON_TABLE(p_fichadas, '$[*]' COLUMNS (
+                     n       FOR ORDINALITY,
+                     periodo VARCHAR2(6)  PATH '$.periodo',
+                     legajo  NUMBER       PATH '$.legajo',
+                     fecha   VARCHAR2(10) PATH '$.fecha',
+                     hora    VARCHAR2(8)  PATH '$.hora',
+                     metodo  VARCHAR2(20) PATH '$.metodo',
+                     raw_hex VARCHAR2(80) PATH '$.rawHex')) jt
+             WHERE jt.raw_hex IS NOT NULL)
+     WHERE rn = 1;
+    l_agregadas := SQL%ROWCOUNT;
+
+    INSERT INTO tm_fichadas (periodo, legajo, fecha, hora, metodo, raw_hex)
+    SELECT jt.periodo, jt.legajo, jt.fecha, jt.hora, jt.metodo, NULL
       FROM JSON_TABLE(p_fichadas, '$[*]' COLUMNS (
              periodo VARCHAR2(6)  PATH '$.periodo',
              legajo  NUMBER       PATH '$.legajo',
              fecha   VARCHAR2(10) PATH '$.fecha',
              hora    VARCHAR2(8)  PATH '$.hora',
              metodo  VARCHAR2(20) PATH '$.metodo',
-             raw_hex VARCHAR2(80) PATH '$.rawHex')) jt;
-    l_agregadas := SQL%ROWCOUNT;
+             raw_hex VARCHAR2(80) PATH '$.rawHex')) jt
+     WHERE jt.raw_hex IS NULL;
+    l_agregadas := l_agregadas + SQL%ROWCOUNT;
 
     contar(p_periodo, l_total);
 

@@ -47,6 +47,7 @@ PROMPT == Tablas
 @@../../db/ddl/03_padron.sql
 @@../../db/ddl/04_vacaciones.sql
 @@../../db/ddl/05_configuracion.sql
+@@../../db/ddl/06_migracion.sql
 
 PROMPT == Código (packages)
 @@02_actualizar_codigo.sql

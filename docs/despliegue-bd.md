@@ -51,7 +51,7 @@ RRHH: esa lectura usa otro usuario (`RRHH_ORACLE_*`), de solo lectura.
 sql DB_EMPLEADOS@//host:1521/SERVICIO @deploy/db/01_instalacion_inicial.sql
 ```
 
-**Esperado**: termina con `OK: 11 tablas, 5 packages válidos, sin errores de compilación ni
+**Esperado**: termina con `OK: 12 tablas, 6 packages válidos, sin errores de compilación ni
 objetos inválidos`. Si se vuelve a correr, aborta con `ORA-20901 … ya tiene N tablas TM_*: la
 instalación inicial las BORRARÍA` sin tocar nada.
 

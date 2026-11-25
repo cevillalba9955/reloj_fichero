@@ -77,6 +77,8 @@ grep -rnE '^[^-]*\bDROP\s+TABLE' --include='*.sql' --include='*.pks' --include='
 - `01_instalacion_inicial.sql` no exige `USER = 'DB_EMPLEADOS'` (vickyart sí): solo rechaza `SYS`/`SYSTEM`,
   para poder validarlo sobre un esquema de prueba vacío. La guarda real es "no hay tablas `TM_*`".
 - `db/tests/` (utPLSQL) queda vacío: las pruebas contra base real son `scripts/probar-pkg-*.js`.
+- `PKG_MIGRACION` (US2) no estaba en el contrato original: copia exacta de los archivos, de un solo uso (ver
+  `contracts/packages-plsql.md` §PKG_MIGRACION).
 
 ## Entorno de desarrollo (Docker)
 
@@ -162,3 +164,15 @@ Validado sobre un esquema **vacío y temporal** (`DB_EMPLEADOS_T080`, creado y b
 **Hallazgo**: SQL*Plus sin `NLS_LANG` graba cada letra acentuada de los fuentes UTF-8 como dos caracteres de reemplazo
 (`DUMP` = `ef bf bd ef bf bd` en vez de `c3 a1`). Documentado en `docs/despliegue-bd.md`: `NLS_LANG=.AL32UTF8` antes de correr.
 Por Node (oracledb) no pasa.
+
+### US2 — Migración de los datos existentes (T081–T091), 2026-11-25 — mismo entorno
+
+| Objeto / prueba | Resultado |
+|---|---|
+| `db/ddl/06_migracion.sql` (`TM_MIGRACION_ARCHIVOS`) y `db/plsql/pkg_migracion` | ✅ compilan; `01`/`02`/`verificar` actualizados (12 tablas, 6 packages) |
+| `scripts/probar-migracion.js` (fixture `tests/fixtures/migracion/`) | ✅ 23/23: filas idénticas a los archivos (vigente, reversión, `generadoEn`, acentos), 2ª corrida sin cambios, período con datos duplicados vuelve atrás entero, constancia en `TM_MIGRACION_ARCHIVOS`, archivos intactos |
+| `scripts/probar-pkg-fichadas.js` | ✅ 22/22 (agrega la regresión de la fichada sin `rawHex` en un lote con repetidos) |
+| Migración real sobre copia del zip, en esquema temporal vacío | ✅ ver [`resultados-migracion.md`](../specs/044-repositorio-oracle/resultados-migracion.md): 2 corridas (la 2ª no agrega nada), 0 diferencias de conteo, 0 diferencias de resultados en 112 comparaciones, archivos sin cambios |
+
+**Bug encontrado por la base real**: `IGNORE_ROW_ON_DUPKEY_INDEX` en una sola sentencia descartaba la fichada sin `rawHex` si el
+lote traía un repetido. Corregido en `PKG_FICHADAS.registrar` y `PKG_MIGRACION` (ver `resultados-migracion.md`).

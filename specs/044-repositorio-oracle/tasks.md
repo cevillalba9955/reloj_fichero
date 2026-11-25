@@ -197,20 +197,20 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 ### Tests de US2 (escribir primero, deben fallar)
 
-- [ ] T081 [P] [US2] Crear el fixture `tests/fixtures/migracion/` (réplica mínima de `data/P<AAAAMM>/*` con un período abierto y uno cerrado, `vacaciones.json`, `config/*.json`, un `.env` con parámetros y **un archivo corrupto**)
-- [ ] T082 [P] [US2] Test de lectura de archivos y de errores (archivo ilegible listado y salteado sin abortar; `.bak-*` ignorados) en `tests/unit/migracion-lectura.test.js`
-- [ ] T083 [P] [US2] Test de idempotencia con conexión falsa (segunda corrida: 0 importados y `ya existían = N`; período existente se salta entero; interrupción a mitad de período → rollback y se completa al re-ejecutar; nunca modifica los archivos de origen: hash antes/después) en `tests/unit/migracion-idempotencia.test.js`
-- [ ] T084 [P] [US2] Test del informe y de `verificar-migracion` (conteos por tipo, marca de diferencias, exit code ≠ 0 si difieren) en `tests/unit/migracion-informe.test.js`
-- [ ] T085 [P] [US2] Prueba contra base real `scripts/probar-migracion.js` (dos corridas sobre el fixture, conteos, `TM_MIGRACION_ARCHIVOS`, hash de archivos intacto)
+- [X] T081 [P] [US2] Crear el fixture `tests/fixtures/migracion/` (réplica mínima de `data/P<AAAAMM>/*` con un período abierto y uno cerrado, `vacaciones.json`, `config/*.json`, un `.env` con parámetros y **un archivo corrupto**)
+- [X] T082 [P] [US2] Test de lectura de archivos y de errores (archivo ilegible listado y salteado sin abortar; `.bak-*` ignorados) en `tests/unit/migracion-lectura.test.js`
+- [X] T083 [P] [US2] Test de idempotencia con conexión falsa (segunda corrida: 0 importados y `ya existían = N`; período existente se salta entero; interrupción a mitad de período → rollback y se completa al re-ejecutar; nunca modifica los archivos de origen: hash antes/después) en `tests/unit/migracion-idempotencia.test.js`
+- [X] T084 [P] [US2] Test del informe y de `verificar-migracion` (conteos por tipo, marca de diferencias, exit code ≠ 0 si difieren) en `tests/unit/migracion-informe.test.js`
+- [X] T085 [P] [US2] Prueba contra base real `scripts/probar-migracion.js` (dos corridas sobre el fixture, conteos, `TM_MIGRACION_ARCHIVOS`, hash de archivos intacto)
 
 ### Implementación de US2
 
-- [ ] T086 [US2] Crear `db/ddl/06_migracion.sql` (`TM_MIGRACION_ARCHIVOS` con `informe CLOB IS JSON`)
-- [ ] T087 [US2] Implementar `src/db/migracion-archivos.js` (único módulo que lee los JSON legados; por período: una transacción con `SAVEPOINT` que inserta calendario, correcciones, pausas, justificaciones, informe y padrón solo si el período no existe; fichadas por `MERGE` de `raw_hex`; vacaciones/configuración/parámetros insert-si-no-existe; devuelve el informe por tipo `archivos | importados | ya existían | omitidos | base`); incluye el helper de ruta por período que hoy está en `periodo-storage.js`
-- [ ] T088 [US2] Implementar `scripts/migrar-archivos-a-oracle.js` (`--ensayo` por defecto, `--aplicar`, `--data-dir`, `--config-dir`, `--env-file`; imprime el informe; guarda el resultado en `TM_MIGRACION_ARCHIVOS`)
-- [ ] T089 [P] [US2] Implementar `scripts/verificar-migracion.js` (cuenta en archivos y en base por tipo y marca diferencias)
-- [ ] T090 [P] [US2] Implementar `scripts/comparar-resultados.js` (calcula presentismo, resumen del período e informe de cierre de **todos** los períodos con el adaptador de archivo y con el de Oracle y compara; salida con diferencias o "0 diferencias")
-- [ ] T091 [US2] Ejecutar la migración sobre una copia del zip `datos-pre-oracle-2026-11-24.zip` (quickstart §5 y §6): dos corridas, verificación y comparación; registrar los conteos y el resultado en `specs/044-repositorio-oracle/resultados-migracion.md`
+- [X] T086 [US2] Crear `db/ddl/06_migracion.sql` (`TM_MIGRACION_ARCHIVOS` con `informe CLOB IS JSON`)
+- [X] T087 [US2] Implementar `src/db/migracion-archivos.js` (único módulo que lee los JSON legados; por período: una transacción con `SAVEPOINT` que inserta calendario, correcciones, pausas, justificaciones, informe y padrón solo si el período no existe; fichadas por `MERGE` de `raw_hex`; vacaciones/configuración/parámetros insert-si-no-existe; devuelve el informe por tipo `archivos | importados | ya existían | omitidos | base`); incluye el helper de ruta por período que hoy está en `periodo-storage.js`. **Implementado** con el package de copia exacta `PKG_MIGRACION` (desviación documentada en `contracts/packages-plsql.md`)
+- [X] T088 [US2] Implementar `scripts/migrar-archivos-a-oracle.js` (`--ensayo` por defecto, `--aplicar`, `--data-dir`, `--config-dir`, `--env-file`; imprime el informe; guarda el resultado en `TM_MIGRACION_ARCHIVOS`)
+- [X] T089 [P] [US2] Implementar `scripts/verificar-migracion.js` (cuenta en archivos y en base por tipo y marca diferencias)
+- [X] T090 [P] [US2] Implementar `scripts/comparar-resultados.js` (calcula presentismo, resumen del período e informe de cierre de **todos** los períodos con el adaptador de archivo y con el de Oracle y compara; salida con diferencias o "0 diferencias")
+- [X] T091 [US2] Ejecutar la migración sobre una copia del zip `datos-pre-oracle-2026-11-24.zip` (quickstart §5 y §6): dos corridas, verificación y comparación; registrar los conteos y el resultado en `specs/044-repositorio-oracle/resultados-migracion.md`
 
 **Checkpoint**: la migración está probada y los resultados son idénticos; listos para el corte.
 

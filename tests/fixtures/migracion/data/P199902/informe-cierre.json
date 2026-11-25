@@ -1,0 +1,68 @@
+{
+  "Q1": {
+    "sello": {
+      "periodoId": "199902-Q1",
+      "periodoMes": "199902",
+      "tramo": "Q1",
+      "modo": "cierre",
+      "emitidoEn": "1999-03-01T10:00:00.000Z",
+      "autor": "rrhh-prueba"
+    },
+    "resumen": {
+      "encabezado": {
+        "periodo": "199902"
+      },
+      "filas": [
+        {
+          "legajo": 9100001,
+          "diasTrabajados": 10
+        }
+      ]
+    },
+    "detalle": {
+      "encabezado": {},
+      "secciones": []
+    },
+    "pendientes": {
+      "hayPendientes": false,
+      "jornadasIncompletas": [],
+      "anomalias": [],
+      "ajustes": []
+    },
+    "obsoleto": false,
+    "invalidadoPor": null
+  },
+  "Q2": {
+    "sello": {
+      "periodoId": "199902-Q2",
+      "periodoMes": "199902",
+      "tramo": "Q2",
+      "modo": "cierre",
+      "emitidoEn": "1999-03-01T10:00:00.000Z",
+      "autor": "rrhh-prueba"
+    },
+    "resumen": {
+      "encabezado": {
+        "periodo": "199902"
+      },
+      "filas": [
+        {
+          "legajo": 9100001,
+          "diasTrabajados": 10
+        }
+      ]
+    },
+    "detalle": {
+      "encabezado": {},
+      "secciones": []
+    },
+    "pendientes": {
+      "hayPendientes": false,
+      "jornadasIncompletas": [],
+      "anomalias": [],
+      "ajustes": []
+    },
+    "obsoleto": false,
+    "invalidadoPor": null
+  }
+}

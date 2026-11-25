@@ -38,7 +38,8 @@ UNION ALL SELECT 'TM_PADRON_PERIODO', COUNT(*) FROM tm_padron_periodo
 UNION ALL SELECT 'TM_PADRON', COUNT(*) FROM tm_padron
 UNION ALL SELECT 'TM_VACACIONES_LEGAJO', COUNT(*) FROM tm_vacaciones_legajo
 UNION ALL SELECT 'TM_VACACIONES_ASIGNACIONES', COUNT(*) FROM tm_vacaciones_asignaciones
-UNION ALL SELECT 'TM_CONFIGURACION', COUNT(*) FROM tm_configuracion;
+UNION ALL SELECT 'TM_CONFIGURACION', COUNT(*) FROM tm_configuracion
+UNION ALL SELECT 'TM_MIGRACION_ARCHIVOS', COUNT(*) FROM tm_migracion_archivos;
 
 PROMPT -- Configuración cargada (sin categorías/motivos/vacaciones la web en modo oracle no funciona)
 SELECT clave, TO_CHAR(updated_at, 'YYYY-MM-DD HH24:MI:SS') actualizada, actualizado_por FROM tm_configuracion ORDER BY clave;
@@ -64,14 +65,15 @@ BEGIN
   SELECT COUNT(*) INTO n FROM user_tables
    WHERE table_name IN ('TM_PERIODOS', 'TM_CORRECCIONES', 'TM_PAUSAS', 'TM_JUSTIFICACIONES', 'TM_INFORMES_CIERRE',
                         'TM_FICHADAS', 'TM_PADRON_PERIODO', 'TM_PADRON', 'TM_VACACIONES_LEGAJO',
-                        'TM_VACACIONES_ASIGNACIONES', 'TM_CONFIGURACION');
-  exigir(n, 11, -20912, 'faltan tablas TM_*: correr 01_instalacion_inicial.sql o la migración pendiente');
+                        'TM_VACACIONES_ASIGNACIONES', 'TM_CONFIGURACION', 'TM_MIGRACION_ARCHIVOS');
+  exigir(n, 12, -20912, 'faltan tablas TM_*: correr 01_instalacion_inicial.sql o la migración pendiente');
 
   SELECT COUNT(*) INTO n FROM user_objects
    WHERE object_type = 'PACKAGE BODY' AND status = 'VALID'
-     AND object_name IN ('PKG_PRESENTISMO', 'PKG_FICHADAS', 'PKG_PADRON', 'PKG_VACACIONES', 'PKG_CONFIGURACION');
-  exigir(n, 5, -20913, 'faltan packages PKG_* válidos: correr 02_actualizar_codigo.sql');
+     AND object_name IN ('PKG_PRESENTISMO', 'PKG_FICHADAS', 'PKG_PADRON', 'PKG_VACACIONES', 'PKG_CONFIGURACION',
+                         'PKG_MIGRACION');
+  exigir(n, 6, -20913, 'faltan packages PKG_* válidos: correr 02_actualizar_codigo.sql');
 
-  DBMS_OUTPUT.PUT_LINE('OK: 11 tablas, 5 packages válidos, sin errores de compilación ni objetos inválidos');
+  DBMS_OUTPUT.PUT_LINE('OK: 12 tablas, 6 packages válidos, sin errores de compilación ni objetos inválidos');
 END;
 /

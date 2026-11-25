@@ -75,6 +75,14 @@ try {
   r = await repo.registrarPeriodo({ periodo: OTRO_PERIODO, fichadas: grande });
   check('el mismo lote grande: 0 agregadas, 600 duplicadas', r.agregadas === 0 && r.duplicadas === 600, JSON.stringify(r));
 
+  console.log('\n— regresión (US2): repetido dentro del lote + fichada sin rawHex en el MISMO lote');
+  r = await repo.registrarPeriodo({
+    periodo: OTRO_PERIODO,
+    fichadas: [f('DD01'), f('DD01'), { legajo: 11, fecha: '2099-11-03', hora: '16:00:00', metodo: 'importada' }, f('DD02', { legajo: 12 })],
+  });
+  check('la fichada sin rawHex NO se descarta por el repetido del lote', r.agregadas === 3 && r.duplicadas === 1, JSON.stringify(r));
+  check('queda guardada con raw_hex NULL', (await repo.listarPeriodo(OTRO_PERIODO, 11)).length === 1);
+
   console.log('\n— integridad y forma');
   const errUnico = await rechaza(
     () => pool.ejecutar((conn) => conn.execute("INSERT INTO tm_fichadas (periodo, raw_hex) VALUES (:p, 'AA01')", { p: PERIODO })),

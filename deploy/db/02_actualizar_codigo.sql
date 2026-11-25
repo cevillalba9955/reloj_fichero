@@ -21,6 +21,7 @@ SET DEFINE OFF
 PROMPT == Especificaciones
 @@../../db/plsql/pkg_configuracion.pks
 @@../../db/plsql/pkg_fichadas.pks
+@@../../db/plsql/pkg_migracion.pks
 @@../../db/plsql/pkg_padron.pks
 @@../../db/plsql/pkg_presentismo.pks
 @@../../db/plsql/pkg_vacaciones.pks
@@ -28,6 +29,7 @@ PROMPT == Especificaciones
 PROMPT == Cuerpos
 @@../../db/plsql/pkg_configuracion.pkb
 @@../../db/plsql/pkg_fichadas.pkb
+@@../../db/plsql/pkg_migracion.pkb
 @@../../db/plsql/pkg_padron.pkb
 @@../../db/plsql/pkg_presentismo.pkb
 @@../../db/plsql/pkg_vacaciones.pkb

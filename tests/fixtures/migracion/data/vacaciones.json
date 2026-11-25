@@ -1,0 +1,33 @@
+{
+  "legajos": {
+    "9100001": {
+      "saldo": 14,
+      "ultimoIncrementoAplicado": "1998-11-01",
+      "movimientos": [
+        {
+          "tipo": "incremento",
+          "fecha": "1998-11-01",
+          "dias": 14,
+          "saldoResultante": 14
+        }
+      ]
+    },
+    "9100002": {
+      "saldo": 3.5,
+      "ultimoIncrementoAplicado": null,
+      "movimientos": []
+    }
+  },
+  "asignaciones": [
+    {
+      "id": "vac-9100001-1999-01-18",
+      "legajo": 9100001,
+      "fechaInicio": "1999-01-18",
+      "cantidadDias": 3,
+      "fechaFin": "1999-01-20",
+      "autor": "rrhh-prueba",
+      "fechaHora": "1999-01-20T12:00:00.000Z",
+      "vigente": true
+    }
+  ]
+}
