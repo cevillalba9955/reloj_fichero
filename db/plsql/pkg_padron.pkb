@@ -106,8 +106,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_PADRON AS
         RETURN;
     END;
 
-    SELECT NVL(
-             JSON_ARRAYAGG(
+    SELECT JSON_ARRAYAGG(
                JSON_OBJECT(
                  'legajo'       VALUE e.legajo,
                  'categoria'    VALUE e.categoria,
@@ -115,11 +114,15 @@ CREATE OR REPLACE PACKAGE BODY PKG_PADRON AS
                  'fechaIngreso' VALUE e.fecha_ingreso
                  NULL ON NULL)
                ORDER BY e.legajo
-               RETURNING CLOB),
-             TO_CLOB('[]'))
+               RETURNING CLOB)
       INTO l_empleados
       FROM tm_padron e
      WHERE e.periodo = p_periodo;
+    -- Sin filas, JSON_ARRAYAGG da NULL. No se usa NVL(…, TO_CLOB('[]')): en Oracle 23ai mezclar el LOB
+    -- de valor del RETURNING CLOB con un CLOB temporal da ORA-65513 al compilar.
+    IF l_empleados IS NULL THEN
+      l_empleados := TO_CLOB('[]');
+    END IF;
 
     l_obj := JSON_OBJECT_T();
     l_obj.put('generadoEn', l_generado);

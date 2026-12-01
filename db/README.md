@@ -50,6 +50,9 @@ Al agregar un DDL o un package hay que sumarlo a `01`/`02` y a `verificar.sql`:
   con `SAVEPOINT`; la validación de forma va ANTES del savepoint.
 - **Errores**: `RAISE_APPLICATION_ERROR(-201x1…-201x4, JSON {error, campo, mensaje})`;
   `src/db/errores.js` los traduce a errores tipados y el router a 400/409/412/503.
+- **Listas vacías**: `SELECT JSON_ARRAYAGG(… RETURNING CLOB) INTO v …` y después `IF v IS NULL THEN v := TO_CLOB('[]')`.
+  **Nunca** `NVL(JSON_ARRAYAGG(… RETURNING CLOB), TO_CLOB('[]'))`: compila en 26ai Free pero en el Oracle del servidor da
+  `ORA-65513` (mezcla un LOB de valor con un CLOB temporal). Encontrado al instalar producción (2026-12-01).
 - **Parámetros**: CLOB de entrada/salida con JSON plano; `OUT BOOLEAN` para
   `p_encontrado`/`p_conflicto` (`llamarPackage` los adapta).
 - **Scripts `.sql`**: escritos para sqlcl/SQL*Plus (`/` cierra bloques, `@@` incluye relativo);

@@ -109,8 +109,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_FICHADAS AS
     p_resultado OUT CLOB
   ) IS
   BEGIN
-    SELECT NVL(
-             JSON_ARRAYAGG(
+    SELECT JSON_ARRAYAGG(
                JSON_OBJECT(
                  'legajo' VALUE f.legajo,
                  'fecha'  VALUE f.fecha,
@@ -119,12 +118,16 @@ CREATE OR REPLACE PACKAGE BODY PKG_FICHADAS AS
                  'rawHex' VALUE f.raw_hex
                  NULL ON NULL)
                ORDER BY f.fecha, f.hora, f.legajo, f.id
-               RETURNING CLOB),
-             TO_CLOB('[]'))
+               RETURNING CLOB)
       INTO p_resultado
       FROM tm_fichadas f
      WHERE f.periodo = p_periodo
        AND (p_legajo IS NULL OR f.legajo = p_legajo);
+    -- Sin filas, JSON_ARRAYAGG da NULL. No se usa NVL(…, TO_CLOB('[]')): en Oracle 23ai mezclar el LOB
+    -- de valor del RETURNING CLOB con un CLOB temporal da ORA-65513 al compilar.
+    IF p_resultado IS NULL THEN
+      p_resultado := TO_CLOB('[]');
+    END IF;
   END listar_periodo;
 
   ---------------------------------------------------------------------------
