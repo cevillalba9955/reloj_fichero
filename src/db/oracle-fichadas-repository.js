@@ -1,5 +1,6 @@
 import { llamarPackage } from './llamar-package.js';
 import { FormaInvalidaError } from './errores.js';
+import { leerConCache, invalidarCache } from './contexto-solicitud.js';
 import { convertirFichadasADominio } from '../presentismo/adapters/fichadas-dominio.js';
 
 // feature 044 (US1, contracts/repositorios-js.md) — Adaptador Oracle de las fichadas del
@@ -12,6 +13,10 @@ import { convertirFichadasADominio } from '../presentismo/adapters/fichadas-domi
 //   - `listarPeriodo(periodo, legajo?)`: fichadas crudas CON rawHex, para la importación,
 //     la migración y su verificación.
 // Los errores de base salen traducidos (`src/db/errores.js`), sin credenciales ni rawHex.
+//
+// T103 — CACHÉ DEL REQUEST: dentro de un request web, `obtenerFichadasDelMes` trae las fichadas del
+// período COMPLETO una vez y `convertirFichadasADominio` filtra por legajo (es la misma conversión
+// que recibía todo el período en el adaptador de archivo). `registrarPeriodo` invalida el período.
 
 const PERIODO = /^\d{4}(0[1-9]|1[0-2])$/;
 
@@ -50,6 +55,7 @@ export function createOracleFichadasRepository({ pool }) {
   return {
     async registrarPeriodo({ periodo, fichadas }) {
       exigirPeriodo(periodo);
+      invalidarCache(`fichadas:${periodo}`);
       const lote = fichadas.map((f) => aFilaPersistente(periodo, f));
       const { p_resultado: texto } = await pool.ejecutar((conn, driver) => llamarPackage(conn, driver, {
         procedimiento: 'PKG_FICHADAS.registrar',
@@ -63,7 +69,9 @@ export function createOracleFichadasRepository({ pool }) {
     listarPeriodo,
 
     async obtenerFichadasDelMes(legajo, periodo) {
-      return convertirFichadasADominio(await listarPeriodo(periodo, Number(legajo)), legajo, periodo);
+      exigirPeriodo(periodo);
+      const todas = await leerConCache(`fichadas:${periodo}`, () => listarPeriodo(periodo, null));
+      return convertirFichadasADominio(todas, legajo, periodo); // filtra por legajo; objetos nuevos
     },
   };
 }

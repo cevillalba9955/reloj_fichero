@@ -80,7 +80,7 @@ test('obtenerFichadasDelMes: convierte a dominio (hora en minutos, id estable, s
 
   const { binds } = pool.llamadas[0];
   assert.equal(binds.p_periodo, '202607');
-  assert.equal(binds.p_legajo, 7);
+  assert.equal(binds.p_legajo, null, 'T103: se trae el período completo y se filtra por legajo en memoria');
 
   assert.equal(delMes.length, 3, 'dedupe por rawHex, el otro mes y el otro legajo quedan afuera; la no imputable entra');
   assert.deepEqual(delMes[0], { legajo: 7, fecha: '2026-07-01', hora: 420, id: '7-2026-07-01-07:00:00-0' });

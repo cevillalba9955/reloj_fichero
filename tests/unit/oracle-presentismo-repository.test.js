@@ -133,7 +133,9 @@ test('correcciones: alta (vigente), lectura filtrada por legajo y reversión', a
 
   const lista = await repo.listarCorrecciones('202607', 1);
   assert.equal(lista.length, 1);
-  assert.equal(pool.ultima('PKG_PRESENTISMO.listar_correcciones').binds.p_legajo, 1);
+  assert.equal(await repo.listarCorrecciones('202607', 2).then((l) => l.length), 0, 'filtro por legajo en memoria');
+  // T103: siempre se consulta el período completo (p_legajo NULL) y se filtra en JS.
+  assert.equal(pool.ultima('PKG_PRESENTISMO.listar_correcciones').binds.p_legajo, null);
   await repo.listarCorrecciones('202607');
   assert.equal(pool.ultima('PKG_PRESENTISMO.listar_correcciones').binds.p_legajo, null);
 
@@ -200,4 +202,37 @@ test('un error de la base se propaga sin cambios', async () => {
   const caida = new BaseNoDisponibleError('conexion');
   const repo = createOraclePresentismoRepository({ pool: { ejecutar: async () => { throw caida; } } });
   await assert.rejects(() => repo.listarPeriodos(), (e) => e === caida);
+});
+
+// T103 — caché del request: una lectura por período (todos los legajos) y filtro en memoria.
+test('caché del request: listar por legajo consulta el período UNA vez; una escritura invalida', async () => {
+  const filas = [
+    { legajo: 1, fecha: '2026-07-10', vigente: true, valorCorregido: 480 },
+    { legajo: 2, fecha: '2026-07-11', vigente: true, valorCorregido: 300 },
+  ];
+  const { repo, pool } = crear({
+    'PKG_PRESENTISMO.listar_correcciones': () => ({ p_resultado: JSON.stringify(filas) }),
+    'PKG_PRESENTISMO.cargar_calendario': () => ({ p_resultado: JSON.stringify({ calendario: CAL, token: 'T1' }), p_encontrado: 1 }),
+  });
+  const consultas = (proc) => pool.llamadas.filter((l) => l.proc === proc).length;
+  await ejecutarEnContexto(async () => {
+    assert.deepEqual((await repo.listarCorrecciones('202607', 1)).map((c) => c.legajo), [1]);
+    assert.deepEqual((await repo.listarCorrecciones('202607', 2)).map((c) => c.legajo), [2]);
+    assert.equal((await repo.listarCorrecciones('202607')).length, 2);
+    assert.equal(consultas('PKG_PRESENTISMO.listar_correcciones'), 1, 'una sola consulta para todos los legajos');
+
+    await repo.guardarCorreccion({ periodo: '202607', legajo: 1, fecha: '2026-07-12', valorCorregido: 1, motivo: 'x' });
+    await repo.listarCorrecciones('202607', 1);
+    assert.equal(consultas('PKG_PRESENTISMO.listar_correcciones'), 2, 'tras escribir, la lectura siguiente va a la base');
+
+    const cal = await repo.cargarCalendario('202607');
+    cal.dias.push({ fecha: 'modificado' });
+    const otra = await repo.cargarCalendario('202607');
+    assert.equal(otra.dias.length, 1, 'cada lectura es una copia: modificar una no toca la cacheada');
+    assert.equal(consultas('PKG_PRESENTISMO.cargar_calendario'), 1);
+  });
+  // Fuera de un request (CLI, servicio de fichadas): sin caché.
+  await repo.listarCorrecciones('202607', 1);
+  await repo.listarCorrecciones('202607', 2);
+  assert.equal(consultas('PKG_PRESENTISMO.listar_correcciones'), 4);
 });
