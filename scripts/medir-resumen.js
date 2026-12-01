@@ -1,7 +1,9 @@
 // Mide GET /api/resumen-periodo (la pantalla más pesada) con N legajos (500 por defecto) sobre la base.
 // Feature 044, T103: sirve para medir antes y después de optimizar el patrón N+1 del cálculo. Tooling,
 // no es parte del dominio. Usa la configuración que haya en TM_CONFIGURACION (categorías ADMIN/PROD).
-// (Hasta la US6 comparaba también el modo archivo, ya retirado: archivo 10,5 s · Oracle 8,1 s.)
+// Resultados (500 legajos, 23.000 fichadas, 50 correcciones; Docker 26ai Free):
+//   antes de T103 — archivo 10,5 s · Oracle 7,8–8,1 s (5 consultas por legajo, N+1)
+//   con T103 (caché de lecturas del request, src/db/contexto-solicitud.js) — Oracle 0,54–0,67 s
 //
 // SEGURIDAD: siembra y luego BORRA el padrón, las fichadas y el estado del mes en curso en la base.
 // Por eso exige DB_EMPLEADOS_PRUEBAS=1 y se niega a correr si la base ya tiene ese período.

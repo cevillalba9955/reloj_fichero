@@ -221,3 +221,18 @@ Precondición cumplida: migración de producción hecha y corte a `oracle` en el
   igual con el código anterior en modo archivo. Corregido el de `control-acceso`; el resto queda como pendiente.
 - Si el puerto de control (`FICHADAS_CONTROL_PORT`) está ocupado, el servicio de fichadas termina con `EADDRINUSE` sin
   manejarlo (comportamiento previo a la 044).
+
+### T103 — Rendimiento del cálculo (caché de lecturas con alcance de request), 2026-12-01
+
+`GET /api/resumen-periodo` con 500 legajos, 23.000 fichadas y 50 correcciones (`scripts/medir-resumen.js`, Docker 26ai Free):
+
+| | Tiempos (3 corridas) |
+|---|---|
+| Antes (5 consultas por legajo: calendario, fichadas, correcciones, pausas, justificaciones) | 7.837 / 7.923 / 7.773 ms |
+| Con caché del request (una consulta por tabla y período, filtro por legajo en memoria) | **666 / 581 / 536 ms** |
+
+Cumple SC-006 (< 2 s). Cómo funciona: `leerConCache`/`invalidarCache` en `src/db/contexto-solicitud.js`; los adaptadores de
+presentismo y fichadas leen el período completo una vez por request y devuelven copias; toda escritura invalida su período.
+Fuera de un request (CLI, servicio de fichadas) no hay caché. Garantías probadas: `tests/unit/contexto-solicitud.test.js`,
+`tests/unit/oracle-presentismo-repository.test.js` y `tests/integration/cache-solicitud.integration.test.js` (mismo resultado
+exacto con y sin caché; lo que el request escribe se ve en su lectura siguiente).

@@ -47,11 +47,18 @@ export async function crearFabricaOracle(env = process.env) {
     });
   }
 
+  // US6/T103: el contrato verifica listarPeriodos() completo, así que arranca desde la base de
+  // pruebas VACÍA (otros archivos de la suite dejan sus períodos); prepararBase exige un esquema *PRUEBA*.
+  const { prepararBase, cerrarBasePruebas } = await import('./base-pruebas.js');
+  await prepararBase();
   await limpiar();
   const fabrica = async () => ({
     repo: repoModulo.createOraclePresentismoRepository({ pool }),
     cleanup: limpiar,
   });
-  fabrica.cerrar = () => pool.cerrar();
+  fabrica.cerrar = async () => {
+    await pool.cerrar();
+    await cerrarBasePruebas();
+  };
   return { fabrica };
 }

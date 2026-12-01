@@ -6,6 +6,8 @@ import {
   guardarToken,
   registrarErrorDeBase,
   errorDeBase,
+  leerConCache,
+  invalidarCache,
 } from '../../src/db/contexto-solicitud.js';
 import { BaseNoDisponibleError, FormaInvalidaError, ConflictoConcurrenciaError } from '../../src/db/errores.js';
 
@@ -102,4 +104,47 @@ test('registrar fuera de un contexto no falla y no deja residuos', () => {
 test('ejecutarEnContexto devuelve el resultado y propaga el error de la función', async () => {
   assert.equal(await ejecutarEnContexto(async () => 42), 42);
   await assert.rejects(() => ejecutarEnContexto(async () => { throw new RangeError('x'); }), RangeError);
+});
+
+// T103 — caché de lecturas con alcance de request.
+test('leerConCache: dentro de un request carga una sola vez por clave (también en paralelo)', async () => {
+  let cargas = 0;
+  const cargar = async () => { cargas += 1; return { n: cargas }; };
+  await ejecutarEnContexto(async () => {
+    const [a, b] = await Promise.all([leerConCache('k', cargar), leerConCache('k', cargar)]);
+    const c2 = await leerConCache('k', cargar);
+    assert.equal(cargas, 1);
+    assert.equal(a, b);
+    assert.equal(a, c2);
+    await leerConCache('otra', cargar);
+    assert.equal(cargas, 2);
+  });
+});
+
+test('leerConCache: cada request tiene su propia caché; fuera de un request no cachea', async () => {
+  let cargas = 0;
+  const cargar = async () => { cargas += 1; return cargas; };
+  await ejecutarEnContexto(() => leerConCache('k', cargar));
+  await ejecutarEnContexto(() => leerConCache('k', cargar));
+  assert.equal(cargas, 2, 'dos requests → dos lecturas');
+  await leerConCache('k', cargar);
+  await leerConCache('k', cargar);
+  assert.equal(cargas, 4, 'sin contexto (CLI, servicio) → siempre lee');
+});
+
+test('invalidarCache borra las claves con ese prefijo; un error de carga no queda cacheado', async () => {
+  let cargas = 0;
+  await ejecutarEnContexto(async () => {
+    await leerConCache('calendario:202607', async () => { cargas += 1; });
+    await leerConCache('calendario:202608', async () => { cargas += 1; });
+    invalidarCache('calendario:202607');
+    await leerConCache('calendario:202607', async () => { cargas += 1; });
+    await leerConCache('calendario:202608', async () => { cargas += 1; });
+    assert.equal(cargas, 3, 'solo se releyó el período invalidado');
+
+    let intentos = 0;
+    const falla = async () => { intentos += 1; if (intentos === 1) throw new BaseNoDisponibleError('conexion'); return 'ok'; };
+    await assert.rejects(() => leerConCache('x', falla), BaseNoDisponibleError);
+    assert.equal(await leerConCache('x', falla), 'ok', 'el reintento vuelve a leer');
+  });
 });

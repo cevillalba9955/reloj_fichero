@@ -6,7 +6,7 @@ import {
   IntegridadError,
 } from './errores.js';
 
-// feature 044 (US3, research.md R5) — Contexto de una solicitud (request web u operación) para dos
+// feature 044 (US3, research.md R5) — Contexto de una solicitud (request web u operación) para tres
 // cosas que no deben viajar por el dominio:
 //
 // 1. TOKEN DE CONCURRENCIA OPTIMISTA. Al CARGAR una entidad con token (calendario, vacaciones
@@ -19,7 +19,15 @@ import {
 //    Fuera de un contexto (CLI, pruebas) rige un respaldo de proceso con el último token visto,
 //    válido para flujos secuenciales de un solo hilo.
 //
-// 2. ERROR DE BASE DEL REQUEST. Los handlers envuelven los errores del servicio en errores HTTP
+// 2. CACHÉ DE LECTURAS DEL REQUEST (T103). El cálculo de una pantalla consulta lo mismo por cada
+//    legajo (calendario, correcciones, pausas, justificaciones, fichadas del período): ~5 viajes a
+//    la base × 500 legajos. Con `leerConCache` la primera lectura de un período trae TODOS los
+//    legajos en una consulta y las siguientes del mismo request se resuelven en memoria. Alcance:
+//    solo el request (nunca se sirven datos de otro request); toda escritura del request invalida
+//    lo de su período (`invalidarCache`). Fuera de un contexto (CLI, servicio de fichadas) no hay
+//    caché: se lee siempre de la base.
+//
+// 3. ERROR DE BASE DEL REQUEST. Los handlers envuelven los errores del servicio en errores HTTP
 //    propios (p. ej. 400 CORRECCION_INVALIDA). Si la base falló, el router debe responder
 //    503/409/412 igual: el pool registra acá el primer error de base y el router lo prioriza
 //    cuando el request termina fallando.
@@ -35,7 +43,30 @@ const ES_ERROR_DE_BASE = (err) =>
 
 /** Corre `fn` en un contexto nuevo (mapa de tokens y error de base propios). */
 export function ejecutarEnContexto(fn) {
-  return almacen.run({ tokens: new Map(), errorDeBase: null }, fn);
+  return almacen.run({ tokens: new Map(), errorDeBase: null, cache: new Map() }, fn);
+}
+
+/**
+ * Lectura con caché del request: dentro de un contexto, `cargar()` corre una sola vez por `clave`
+ * (lecturas simultáneas comparten la misma promesa; si falla, no queda cacheada). Fuera de un
+ * contexto, siempre llama a `cargar()`.
+ */
+export function leerConCache(clave, cargar) {
+  const cache = almacen.getStore()?.cache;
+  if (!cache) return cargar();
+  if (!cache.has(clave)) {
+    const promesa = Promise.resolve().then(cargar);
+    cache.set(clave, promesa);
+    promesa.catch(() => { if (cache.get(clave) === promesa) cache.delete(clave); });
+  }
+  return cache.get(clave);
+}
+
+/** Olvida lo cacheado en este request para las claves que empiezan con `prefijo`. */
+export function invalidarCache(prefijo) {
+  const cache = almacen.getStore()?.cache;
+  if (!cache) return;
+  for (const clave of [...cache.keys()]) if (clave.startsWith(prefijo)) cache.delete(clave);
 }
 
 /** Token anotado para `clave` (p. ej. `calendario:202607`) en este contexto; `null` si no hay. */
