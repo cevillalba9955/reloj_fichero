@@ -131,8 +131,3 @@ test('editarEscalaAntiguedad reemplaza la escala completa y re-valida', () => {
     /primer tramo/,
   );
 });
-
-test('carga desde archivo (loadVacacionesConfig) rechaza ausencia/JSON inválido', async () => {
-  const { loadVacacionesConfig } = await import('../../src/presentismo/config/vacaciones-config.js');
-  assert.throws(() => loadVacacionesConfig('./no-existe-vacaciones.json'), /no se pudo leer/);
-});

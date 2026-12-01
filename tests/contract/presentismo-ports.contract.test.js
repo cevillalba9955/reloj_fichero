@@ -1,11 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { assertCumplePuerto } from '../../src/presentismo/ports/index.js';
 import { createInMemoryPresentismoRepository } from '../../src/presentismo/adapters/in-memory-presentismo-repository.js';
-import { createFilePresentismoRepository } from '../../src/presentismo/adapters/file-presentismo-repository.js';
 import { crearFabricaOracle } from '../helpers/oracle-presentismo-fabrica.js';
 
 // Fábricas de repositorio a testear con el MISMO set (contrato). Son asíncronas para
@@ -13,13 +9,7 @@ import { crearFabricaOracle } from '../helpers/oracle-presentismo-fabrica.js';
 // DB_EMPLEADOS_PRUEBAS=1; si no, el caso `oracle` se saltea sin fallar.
 const fabricas = {
   'in-memory': () => ({ repo: createInMemoryPresentismoRepository(), cleanup: () => {} }),
-  file: () => {
-    const dir = mkdtempSync(join(tmpdir(), 'presentismo-repo-'));
-    return {
-      repo: createFilePresentismoRepository({ repoDir: dir }),
-      cleanup: () => rmSync(dir, { recursive: true, force: true }),
-    };
-  },
+  // feature 044 (US6): el adaptador de archivo se retiró; quedan el de memoria (dobles de test) y Oracle.
 };
 
 const oracle = await crearFabricaOracle();

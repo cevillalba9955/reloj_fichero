@@ -1,57 +1,42 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { crearApp } from '../../src/web/server.js';
 import {
   generarCalendario,
   periodoAnterior,
   periodoSiguiente,
 } from '../../src/presentismo/domain/calendario-mes.js';
-import { createFilePresentismoRepository } from '../../src/presentismo/adapters/file-presentismo-repository.js';
-import { rolesPermisivoPath } from '../helpers/acl-entorno.js';
+import { omitirSinBase, prepararBase, levantarApp, cerrarBasePruebas, persistenciaPruebas } from '../helpers/base-pruebas.js';
 
 // T012 (feature 007) — Contrato de los GET de la API de calendario.
 // Ver contracts/web-api.md.
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
 
 const ESQUEMA = new Set([1, 2, 3, 4, 5]);
-let repoDir;
-let logDir;
-let server;
+let app;
 let base;
 
-async function sembrarCalendario(periodo) {
-  const repo = createFilePresentismoRepository({ repoDir });
-  await repo.guardarCalendario(generarCalendario(periodo, ESQUEMA));
+// Deja la base con estos períodos (y nada más).
+async function basePeriodos(periodos) {
+  const p = await prepararBase();
+  for (const periodo of periodos) await p.repo.guardarCalendario(generarCalendario(periodo, ESQUEMA));
 }
+// Datos comunes del archivo (los usan los tests que van contra `base`).
+const datosComunes = () => basePeriodos(['202606', '202607']);
 
 before(async () => {
-  repoDir = mkdtempSync(join(tmpdir(), 'web-repo-'));
-  logDir = mkdtempSync(join(tmpdir(), 'web-log-'));
-  await sembrarCalendario('202606');
-  await sembrarCalendario('202607');
-  const env = {
-    PRESENTISMO_REPO_DIR: repoDir,
-    PRESENTISMO_LOG_DIR: logDir,
-    PRESENTISMO_CATEGORIAS_CONFIG: './config/categorias.json',
-    // feature 016 — permisivo por defecto (no es un test de control de acceso).
-    ACL_ROLES_CONFIG: rolesPermisivoPath(),
-  };
-  const app = crearApp({ env });
-  server = createServer((req, res) => app(req, res).catch((e) => { res.writeHead(500); res.end(String(e)); }));
-  await new Promise((r) => server.listen(0, r));
-  base = `http://localhost:${server.address().port}`;
+  if (omitirSinBase) return;
+  await datosComunes();
+  app = await levantarApp();
+  base = app.base;
 });
 
-after(() => {
-  server?.close();
-  rmSync(repoDir, { recursive: true, force: true });
-  rmSync(logDir, { recursive: true, force: true });
+after(async () => {
+  if (omitirSinBase) return;
+  await app?.cerrar();
+  await cerrarBasePruebas();
 });
 
-test('GET /api/calendarios devuelve periodos ordenados y el último', async () => {
+test('GET /api/calendarios devuelve periodos ordenados y el último', { skip: omitirSinBase }, async () => {
   const res = await fetch(`${base}/api/calendarios`);
   assert.equal(res.status, 200);
   const body = await res.json();
@@ -60,7 +45,7 @@ test('GET /api/calendarios devuelve periodos ordenados y el último', async () =
 });
 
 // T006 (feature 008) — el GET expone mesActual y la frontera generable.
-test('GET /api/calendarios expone mesActual y generables contiguos', async () => {
+test('GET /api/calendarios expone mesActual y generables contiguos', { skip: omitirSinBase }, async () => {
   const res = await fetch(`${base}/api/calendarios`);
   const body = await res.json();
   assert.match(body.mesActual, /^\d{6}$/, 'mesActual es YYYYMM');
@@ -81,7 +66,7 @@ test('GET /api/calendarios expone mesActual y generables contiguos', async () =>
   assert.deepEqual(body.generables, [...body.generables].sort(), 'generables ordenados');
 });
 
-test('GET /api/calendarios/:periodo devuelve la VistaCalendarioMes con todos los días', async () => {
+test('GET /api/calendarios/:periodo devuelve la VistaCalendarioMes con todos los días', { skip: omitirSinBase }, async () => {
   const res = await fetch(`${base}/api/calendarios/202607`);
   assert.equal(res.status, 200);
   const v = await res.json();
@@ -100,7 +85,7 @@ test('GET /api/calendarios/:periodo devuelve la VistaCalendarioMes con todos los
   assert.equal(v.leyenda.length, 5);
 });
 
-test('GET /api/calendarios/:periodo — cada día expone resaltado y clasificación (sin datos personales)', async () => {
+test('GET /api/calendarios/:periodo — cada día expone resaltado y clasificación (sin datos personales)', { skip: omitirSinBase }, async () => {
   const res = await fetch(`${base}/api/calendarios/202607`);
   const v = await res.json();
   const serial = JSON.stringify(v);
@@ -113,21 +98,21 @@ test('GET /api/calendarios/:periodo — cada día expone resaltado y clasificaci
   }
 });
 
-test('GET de un mes pasado → hoy es null (la fecha actual no cae en el mes)', async () => {
-  await sembrarCalendario('202001');
+test('GET de un mes pasado → hoy es null (la fecha actual no cae en el mes)', { skip: omitirSinBase }, async () => {
+  await persistenciaPruebas().repo.guardarCalendario(generarCalendario('202001', ESQUEMA));
   const res = await fetch(`${base}/api/calendarios/202001`);
   const v = await res.json();
   assert.equal(v.hoy, null);
 });
 
-test('GET /api/calendarios/:periodo inexistente → 404 CALENDARIO_NO_GENERADO', async () => {
+test('GET /api/calendarios/:periodo inexistente → 404 CALENDARIO_NO_GENERADO', { skip: omitirSinBase }, async () => {
   const res = await fetch(`${base}/api/calendarios/209912`);
   assert.equal(res.status, 404);
   const body = await res.json();
   assert.equal(body.error.codigo, 'CALENDARIO_NO_GENERADO');
 });
 
-test('GET /api/calendarios/:periodo mal formado → 400 PERIODO_INVALIDO', async () => {
+test('GET /api/calendarios/:periodo mal formado → 400 PERIODO_INVALIDO', { skip: omitirSinBase }, async () => {
   const res = await fetch(`${base}/api/calendarios/2026-7`);
   assert.equal(res.status, 400);
   const body = await res.json();
@@ -145,33 +130,18 @@ function mesActual() {
   return `${String(n.getFullYear()).padStart(4, '0')}${String(n.getMonth() + 1).padStart(2, '0')}`;
 }
 
+// Antes: un servidor por test con su propia carpeta. Ahora la base es una sola: se deja solo con
+// estos períodos y, al cerrar, se restauran los datos comunes del archivo.
 async function crearServidorConPeriodos(periodos) {
-  const dir = mkdtempSync(join(tmpdir(), 'web-gen-repo-'));
-  const lg = mkdtempSync(join(tmpdir(), 'web-gen-log-'));
-  const repo = createFilePresentismoRepository({ repoDir: dir });
-  for (const p of periodos) await repo.guardarCalendario(generarCalendario(p, ESQUEMA));
-  const env = {
-    PRESENTISMO_REPO_DIR: dir,
-    PRESENTISMO_LOG_DIR: lg,
-    PRESENTISMO_CATEGORIAS_CONFIG: './config/categorias.json',
-    ACL_ROLES_CONFIG: rolesPermisivoPath(),
-  };
-  const app = crearApp({ env });
-  const srv = createServer((req, res) => app(req, res).catch((e) => { res.writeHead(500); res.end(String(e)); }));
-  await new Promise((r) => srv.listen(0, r));
-  const b = `http://localhost:${srv.address().port}`;
+  await basePeriodos(periodos);
   return {
-    base: b,
-    close() {
-      srv.close();
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(lg, { recursive: true, force: true });
-    },
+    base,
+    close: datosComunes,
   };
 }
 
 // T008 (US1) — generación de un período generable y idempotencia.
-test('POST /generar sobre un período generable → 200 y la vista del mes', async () => {
+test('POST /generar sobre un período generable → 200 y la vista del mes', { skip: omitirSinBase }, async () => {
   const semilla = mesActual();
   const s = await crearServidorConPeriodos([semilla]);
   try {
@@ -185,11 +155,11 @@ test('POST /generar sobre un período generable → 200 y la vista del mes', asy
     const lista = await (await fetch(`${s.base}/api/calendarios`)).json();
     assert.ok(lista.periodos.includes(generable));
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
-test('POST /generar sobre un período ya generado → 200 idempotente (sin duplicar)', async () => {
+test('POST /generar sobre un período ya generado → 200 idempotente (sin duplicar)', { skip: omitirSinBase }, async () => {
   const semilla = mesActual();
   const s = await crearServidorConPeriodos([semilla]);
   try {
@@ -201,12 +171,12 @@ test('POST /generar sobre un período ya generado → 200 idempotente (sin dupli
     const despues = await (await fetch(`${s.base}/api/calendarios`)).json();
     assert.deepEqual(despues.periodos, antes.periodos, 'la secuencia no cambia');
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
 // T014 (US2) — guarda de contigüidad.
-test('POST /generar sobre un período no contiguo → 409 PERIODO_NO_CONTIGUO', async () => {
+test('POST /generar sobre un período no contiguo → 409 PERIODO_NO_CONTIGUO', { skip: omitirSinBase }, async () => {
   const semilla = mesActual();
   const s = await crearServidorConPeriodos([semilla]);
   try {
@@ -220,14 +190,14 @@ test('POST /generar sobre un período no contiguo → 409 PERIODO_NO_CONTIGUO', 
     const lista = await (await fetch(`${s.base}/api/calendarios`)).json();
     assert.ok(!lista.periodos.includes(noContiguo));
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
 // Corrección 2026-07-17: ya no hay tope de mes futuro (research.md D4). Un
 // período futuro sigue sujeto a la MISMA guarda de contigüidad que cualquier
 // otro: se rechaza si deja un hueco, se genera si es la frontera inmediata.
-test('POST /generar sobre un período futuro no contiguo → sigue siendo 409 PERIODO_NO_CONTIGUO (no un tope de futuro)', async () => {
+test('POST /generar sobre un período futuro no contiguo → sigue siendo 409 PERIODO_NO_CONTIGUO (no un tope de futuro)', { skip: omitirSinBase }, async () => {
   const semilla = mesActual();
   const s = await crearServidorConPeriodos([semilla]);
   try {
@@ -237,11 +207,11 @@ test('POST /generar sobre un período futuro no contiguo → sigue siendo 409 PE
     const body = await res.json();
     assert.equal(body.error.codigo, 'PERIODO_NO_CONTIGUO');
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
-test('POST /generar sobre el período futuro inmediato (max+1, contiguo) → 200, ya no hay tope superior', async () => {
+test('POST /generar sobre el período futuro inmediato (max+1, contiguo) → 200, ya no hay tope superior', { skip: omitirSinBase }, async () => {
   const semilla = mesActual();
   const s = await crearServidorConPeriodos([semilla]);
   try {
@@ -253,11 +223,11 @@ test('POST /generar sobre el período futuro inmediato (max+1, contiguo) → 200
     const lista = await (await fetch(`${s.base}/api/calendarios`)).json();
     assert.ok(lista.periodos.includes(futuroContiguo));
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
-test('POST /generar con :periodo mal formado → 400 PERIODO_INVALIDO', async () => {
+test('POST /generar con :periodo mal formado → 400 PERIODO_INVALIDO', { skip: omitirSinBase }, async () => {
   const s = await crearServidorConPeriodos([mesActual()]);
   try {
     const res = await fetch(`${s.base}/api/calendarios/2026-7/generar`, { method: 'POST' });
@@ -265,7 +235,7 @@ test('POST /generar con :periodo mal formado → 400 PERIODO_INVALIDO', async ()
     const body = await res.json();
     assert.equal(body.error.codigo, 'PERIODO_INVALIDO');
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
@@ -274,7 +244,7 @@ test('POST /generar con :periodo mal formado → 400 PERIODO_INVALIDO', async ()
 // de un período cerrado sobre /reclasificar (409 PERIODO_CERRADO).
 // ---------------------------------------------------------------------------
 
-test('GET /api/calendarios/:periodo expone cerrado:false por defecto', async () => {
+test('GET /api/calendarios/:periodo expone cerrado:false por defecto', { skip: omitirSinBase }, async () => {
   const res = await fetch(`${base}/api/calendarios/202607`);
   const v = await res.json();
   assert.equal(v.cerrado, false);
@@ -282,7 +252,7 @@ test('GET /api/calendarios/:periodo expone cerrado:false por defecto', async () 
   assert.equal(v.reapertura, null);
 });
 
-test('POST /cerrar marca el período como cerrado (200) y GET lo refleja', async () => {
+test('POST /cerrar marca el período como cerrado (200) y GET lo refleja', { skip: omitirSinBase }, async () => {
   const s = await crearServidorConPeriodos([mesActual()]);
   try {
     const periodo = mesActual();
@@ -299,11 +269,11 @@ test('POST /cerrar marca el período como cerrado (200) y GET lo refleja', async
     const v2 = await (await fetch(`${s.base}/api/calendarios/${periodo}`)).json();
     assert.equal(v2.cerrado, true);
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
-test('POST /cerrar es idempotente: cerrar un período ya cerrado también devuelve 200', async () => {
+test('POST /cerrar es idempotente: cerrar un período ya cerrado también devuelve 200', { skip: omitirSinBase }, async () => {
   const s = await crearServidorConPeriodos([mesActual()]);
   try {
     const periodo = mesActual();
@@ -313,11 +283,11 @@ test('POST /cerrar es idempotente: cerrar un período ya cerrado también devuel
     const v = await res.json();
     assert.equal(v.cerrado, true);
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
-test('POST /cerrar sobre un período sin calendario generado → 404 CALENDARIO_NO_GENERADO', async () => {
+test('POST /cerrar sobre un período sin calendario generado → 404 CALENDARIO_NO_GENERADO', { skip: omitirSinBase }, async () => {
   const s = await crearServidorConPeriodos([mesActual()]);
   try {
     const res = await fetch(`${s.base}/api/calendarios/209912/cerrar`, { method: 'POST' });
@@ -325,11 +295,11 @@ test('POST /cerrar sobre un período sin calendario generado → 404 CALENDARIO_
     const body = await res.json();
     assert.equal(body.error.codigo, 'CALENDARIO_NO_GENERADO');
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
-test('POST /reabrir revierte el cierre (200, cerrado:false) e idempotente', async () => {
+test('POST /reabrir revierte el cierre (200, cerrado:false) e idempotente', { skip: omitirSinBase }, async () => {
   const s = await crearServidorConPeriodos([mesActual()]);
   try {
     const periodo = mesActual();
@@ -348,11 +318,11 @@ test('POST /reabrir revierte el cierre (200, cerrado:false) e idempotente', asyn
     const res2 = await fetch(`${s.base}/api/calendarios/${periodo}/reabrir`, { method: 'POST' });
     assert.equal(res2.status, 200);
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
-test('un período cerrado rechaza /reclasificar con 409 PERIODO_CERRADO, sin alterar el día', async () => {
+test('un período cerrado rechaza /reclasificar con 409 PERIODO_CERRADO, sin alterar el día', { skip: omitirSinBase }, async () => {
   const s = await crearServidorConPeriodos([mesActual()]);
   try {
     const periodo = mesActual();
@@ -381,6 +351,6 @@ test('un período cerrado rechaza /reclasificar con 409 PERIODO_CERRADO, sin alt
     });
     assert.equal(res2.status, 200);
   } finally {
-    s.close();
+    await s.close();
   }
 });

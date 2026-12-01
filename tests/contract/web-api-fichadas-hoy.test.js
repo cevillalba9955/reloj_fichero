@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import {
@@ -7,6 +7,10 @@ import {
   fechaDelMesSiguiente,
   mesActualPeriodo,
 } from '../helpers/fichadas-hoy-entorno.js';
+import { omitirSinBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // T008 (feature 010, US1) — Contrato de GET /api/fichadas-hoy.
 // Ver specs/010-fichadas-hoy/contracts/web-api.md y data-model.md
@@ -21,7 +25,7 @@ const PADRON = [
 // corra la suite (iteración 2 valida FECHA_FUERA_DE_RANGO sobre fechas futuras).
 const FECHA = fechaDelMes(1);
 
-test('GET /api/fichadas-hoy → 200 con la forma de VistaFichadasHoy', async () => {
+test('GET /api/fichadas-hoy → 200 con la forma de VistaFichadasHoy', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -57,11 +61,11 @@ test('GET /api/fichadas-hoy → 200 con la forma de VistaFichadasHoy', async () 
     // Principio V / FR-015: sin rawHex ni datos biométricos en la respuesta.
     assert.ok(!/rawHex|template|huella/i.test(JSON.stringify(v)));
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /api/fichadas-hoy — legajo sin categoría configurada → fila ANOMALIA (FR-014)', async () => {
+test('GET /api/fichadas-hoy — legajo sin categoría configurada → fila ANOMALIA (FR-014)', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -76,11 +80,11 @@ test('GET /api/fichadas-hoy — legajo sin categoría configurada → fila ANOMA
     assert.equal(fila9.entrada, null);
     assert.equal(fila9.horasTrabajadas, 0);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /api/fichadas-hoy — padrón vacío → 200 con empleados []', async () => {
+test('GET /api/fichadas-hoy — padrón vacío → 200 con empleados []', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: [],
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -91,18 +95,18 @@ test('GET /api/fichadas-hoy — padrón vacío → 200 con empleados []', async 
     const v = await res.json();
     assert.deepEqual(v.empleados, []);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /api/fichadas-hoy — ?fecha mal formada → 400 FECHA_INVALIDA', async () => {
+test('GET /api/fichadas-hoy — ?fecha mal formada → 400 FECHA_INVALIDA', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({ padron: PADRON });
   try {
     const res = await fetch(`${e.base}/api/fichadas-hoy?fecha=16-07-2026`);
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'FECHA_INVALIDA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -118,7 +122,7 @@ function postJson(base, path, payload) {
   });
 }
 
-test('POST correcciones — sin motivo → 400 CORRECCION_INVALIDA y nada se persiste', async () => {
+test('POST correcciones — sin motivo → 400 CORRECCION_INVALIDA y nada se persiste', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -133,11 +137,11 @@ test('POST correcciones — sin motivo → 400 CORRECCION_INVALIDA y nada se per
     const v = await (await fetch(`${e.base}/api/fichadas-hoy?fecha=${FECHA}`)).json();
     assert.equal(v.empleados.find((f) => f.legajo === 1).correccionVigente, false);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST correcciones — hora con formato inválido → 400 CORRECCION_INVALIDA', async () => {
+test('POST correcciones — hora con formato inválido → 400 CORRECCION_INVALIDA', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -149,11 +153,11 @@ test('POST correcciones — hora con formato inválido → 400 CORRECCION_INVALI
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'CORRECCION_INVALIDA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST correcciones — sin entrada, salida ni total → 400 CORRECCION_INVALIDA', async () => {
+test('POST correcciones — sin entrada, salida ni total → 400 CORRECCION_INVALIDA', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -165,11 +169,11 @@ test('POST correcciones — sin entrada, salida ni total → 400 CORRECCION_INVA
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'CORRECCION_INVALIDA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST correcciones — legajo sin categoría → 409 EMPLEADO_SIN_CATEGORIA', async () => {
+test('POST correcciones — legajo sin categoría → 409 EMPLEADO_SIN_CATEGORIA', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -181,7 +185,7 @@ test('POST correcciones — legajo sin categoría → 409 EMPLEADO_SIN_CATEGORIA
     assert.equal(res.status, 409);
     assert.equal((await res.json()).error.codigo, 'EMPLEADO_SIN_CATEGORIA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -189,7 +193,7 @@ test('POST correcciones — legajo sin categoría → 409 EMPLEADO_SIN_CATEGORIA
 // T030 (US3) — POST /api/fichadas-hoy/pausas y /retiros-anticipados.
 // ---------------------------------------------------------------------------
 
-test('POST pausas — sin motivo → 400 PAUSA_INVALIDA', async () => {
+test('POST pausas — sin motivo → 400 PAUSA_INVALIDA', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -201,11 +205,11 @@ test('POST pausas — sin motivo → 400 PAUSA_INVALIDA', async () => {
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'PAUSA_INVALIDA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST pausas — desde >= hasta → 400 PAUSA_INVALIDA', async () => {
+test('POST pausas — desde >= hasta → 400 PAUSA_INVALIDA', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -217,11 +221,11 @@ test('POST pausas — desde >= hasta → 400 PAUSA_INVALIDA', async () => {
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'PAUSA_INVALIDA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST pausas — éxito → 200 con la fila recalculada y la pausa listada', async () => {
+test('POST pausas — éxito → 200 con la fila recalculada y la pausa listada', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -242,11 +246,11 @@ test('POST pausas — éxito → 200 con la fila recalculada y la pausa listada'
       { desde: '12:00', hasta: '13:00', tipo: 'intermedia', motivo: 'Corte de mediodía no fichado' },
     ]);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST retiros-anticipados — sin motivo → 400 RETIRO_INVALIDO', async () => {
+test('POST retiros-anticipados — sin motivo → 400 RETIRO_INVALIDO', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -258,11 +262,11 @@ test('POST retiros-anticipados — sin motivo → 400 RETIRO_INVALIDO', async ()
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'RETIRO_INVALIDO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST retiros-anticipados — hora posterior al cierre oficial → 400 RETIRO_INVALIDO', async () => {
+test('POST retiros-anticipados — hora posterior al cierre oficial → 400 RETIRO_INVALIDO', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -275,11 +279,11 @@ test('POST retiros-anticipados — hora posterior al cierre oficial → 400 RETI
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'RETIRO_INVALIDO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST retiros-anticipados — éxito → 200 con situacion RETIRO_ANTICIPADO', async () => {
+test('POST retiros-anticipados — éxito → 200 con situacion RETIRO_ANTICIPADO', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -297,7 +301,7 @@ test('POST retiros-anticipados — éxito → 200 con situacion RETIRO_ANTICIPAD
     assert.equal(fila.pausas[0].desde, '14:30');
     assert.equal(fila.pausas[0].hasta, '16:00', 'hasta = cierre oficial de la modalidad');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -318,7 +322,7 @@ function controlFake(respuesta) {
   });
 }
 
-test('POST consultar-reloj — control local responde ok → 200 con la vista actualizada', async () => {
+test('POST consultar-reloj — control local responde ok → 200 con la vista actualizada', { skip: omitirSinBase }, async () => {
   const control = await controlFake({ resultado: 'ok', fichadasNuevas: 0, detail: null });
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
@@ -332,12 +336,12 @@ test('POST consultar-reloj — control local responde ok → 200 con la vista ac
     assert.equal(body.fichadasNuevas, 0);
     assert.ok(Array.isArray(body.vista?.empleados), 'incluye la VistaFichadasHoy recalculada');
   } finally {
-    e.close();
+    await e.close();
     control.close();
   }
 });
 
-test('POST consultar-reloj — control local caído → 502 ERROR_CONSULTANDO_RELOJ', async () => {
+test('POST consultar-reloj — control local caído → 502 ERROR_CONSULTANDO_RELOJ', { skip: omitirSinBase }, async () => {
   // Puerto sin nada escuchando: se reserva y se cierra antes de usarlo.
   const libre = await controlFake({});
   libre.close();
@@ -350,11 +354,11 @@ test('POST consultar-reloj — control local caído → 502 ERROR_CONSULTANDO_RE
     assert.equal(res.status, 502);
     assert.equal((await res.json()).error.codigo, 'ERROR_CONSULTANDO_RELOJ');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST consultar-reloj — el ciclo del reloj falló (resultado "error") → 502', async () => {
+test('POST consultar-reloj — el ciclo del reloj falló (resultado "error") → 502', { skip: omitirSinBase }, async () => {
   const control = await controlFake({ resultado: 'error', fichadasNuevas: 0, detail: 'timeout' });
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
@@ -365,7 +369,7 @@ test('POST consultar-reloj — el ciclo del reloj falló (resultado "error") →
     assert.equal(res.status, 502);
     assert.equal((await res.json()).error.codigo, 'ERROR_CONSULTANDO_RELOJ');
   } finally {
-    e.close();
+    await e.close();
     control.close();
   }
 });
@@ -395,7 +399,7 @@ function fechaMesSinCalendario() {
   return new Date(Date.UTC(n.getFullYear(), n.getMonth() - 1, 15)).toISOString().slice(0, 10);
 }
 
-test('GET sin ?fecha → 200 con navegacion { esHoy: true }; ofrece "siguiente" si ese día tiene calendario', async () => {
+test('GET sin ?fecha → 200 con navegacion { esHoy: true }; ofrece "siguiente" si ese día tiene calendario', { skip: omitirSinBase }, async () => {
   // incluirMesSiguiente evita que el resultado dependa de en qué día del mes
   // corre la suite: "mañana" siempre tiene calendario generado.
   const e = await crearEntornoFichadasHoy({ padron: PADRON, incluirMesSiguiente: true });
@@ -407,11 +411,11 @@ test('GET sin ?fecha → 200 con navegacion { esHoy: true }; ofrece "siguiente" 
     assert.equal(v.navegacion.esHoy, true);
     assert.equal(v.navegacion.siguiente, fechaRelativa(1), 'un día futuro es navegable si su período tiene calendario');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET ?fecha= de un día previo navegable → 200 con navegacion coherente', async () => {
+test('GET ?fecha= de un día previo navegable → 200 con navegacion coherente', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -425,11 +429,11 @@ test('GET ?fecha= de un día previo navegable → 200 con navegacion coherente',
     assert.equal(v.navegacion.esHoy, FECHA === fechaRelativa(0));
     assert.equal(v.navegacion.anterior, null, 'el día 1 del único período con calendario no ofrece anterior');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET ?fecha= futura de un período con calendario generado → 200 (navegar/ver no es editar)', async () => {
+test('GET ?fecha= futura de un período con calendario generado → 200 (navegar/ver no es editar)', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({ padron: PADRON, incluirMesSiguiente: true });
   try {
     const fechaFutura = fechaDelMesSiguiente(1);
@@ -439,22 +443,22 @@ test('GET ?fecha= futura de un período con calendario generado → 200 (navegar
     assert.equal(v.fecha, fechaFutura);
     assert.equal(v.navegacion.esHoy, false);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET ?fecha= de un período sin calendario → 400 FECHA_FUERA_DE_RANGO', async () => {
+test('GET ?fecha= de un período sin calendario → 400 FECHA_FUERA_DE_RANGO', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({ padron: PADRON });
   try {
     const res = await fetch(`${e.base}/api/fichadas-hoy?fecha=${fechaMesSinCalendario()}`);
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'FECHA_FUERA_DE_RANGO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST correcciones/pausas/retiros — fecha futura (aunque su período tenga calendario) o de período sin calendario → 400 FECHA_FUERA_DE_RANGO', async () => {
+test('POST correcciones/pausas/retiros — fecha futura (aunque su período tenga calendario) o de período sin calendario → 400 FECHA_FUERA_DE_RANGO', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -476,11 +480,11 @@ test('POST correcciones/pausas/retiros — fecha futura (aunque su período teng
       }
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST correcciones — éxito → 200 con la FilaFichadaHoy recalculada', async () => {
+test('POST correcciones — éxito → 200 con la FilaFichadaHoy recalculada', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -498,13 +502,13 @@ test('POST correcciones — éxito → 200 con la FilaFichadaHoy recalculada', a
     assert.equal(fila.correccionVigente, true);
     assert.equal(fila.situacion, 'PRESENTE', 'la situación se recalcula');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // 013-reestructurar-data-periodos (US3, FR-006) — un período cerrado rechaza
 // la corrección con 409 PERIODO_CERRADO en vez de aplicar el cambio.
-test('POST correcciones sobre un período cerrado → 409 PERIODO_CERRADO', async () => {
+test('POST correcciones sobre un período cerrado → 409 PERIODO_CERRADO', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({
     padron: PADRON,
     clasificaciones: { [FECHA]: 'Laborable' },
@@ -521,6 +525,6 @@ test('POST correcciones sobre un período cerrado → 409 PERIODO_CERRADO', asyn
     const body = await res.json();
     assert.equal(body.error.codigo, 'PERIODO_CERRADO');
   } finally {
-    e.close();
+    await e.close();
   }
 });

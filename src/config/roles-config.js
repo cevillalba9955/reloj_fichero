@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 
 // feature 016 (contracts/web-api-acl.md, data-model.md) — Mapeo fijo
 // rol-de-origen → rol interno (Lector/Editor/Configurador). A diferencia de
@@ -54,20 +53,6 @@ export function parseRolesConfig(raw) {
   };
 }
 
-// Carga desde archivo JSON. Un archivo ausente o no parseable no es un error
-// de arranque (a diferencia del resto de config/*.json): se trata como
-// configuración vacía (todo resuelve a `rolPorDefecto`).
-export function loadRolesConfig(path) {
-  let contenido;
-  try {
-    contenido = readFileSync(path, 'utf8');
-  } catch {
-    return parseRolesConfig({});
-  }
-  try {
-    return parseRolesConfig(JSON.parse(contenido));
-  } catch {
-    advertir(`"${path}" no es JSON válido; se usa la configuración por defecto`);
-    return parseRolesConfig({});
-  }
-}
+// feature 044 (US6): la lectura/escritura de archivo (load*/save*) se retiró; la configuración vive en
+// TM_CONFIGURACION (src/db/oracle-config-store.js) y estos módulos conservan solo parseo, validación
+// y edición pura.

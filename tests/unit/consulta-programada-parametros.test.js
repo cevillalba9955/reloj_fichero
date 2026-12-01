@@ -63,12 +63,12 @@ test('las FICHADAS_* del entorno ya NO se usan en modo base; si difieren se avis
   assert.ok(o.avisos.some((a) => a.startsWith('FICHADAS_TIMEOUT_MS=1')));
 });
 
-test('modo archivo (sin servicioBase): precedencia de siempre, argumento > FICHADAS_* > default', () => {
-  const o = parseCliArgs(['--port', '6000'], { FICHADAS_HOST: '10.9.9.9', FICHADAS_PORT: '5050', FICHADAS_TIMEOUT_MS: '9000' });
-  assert.equal(o.host, '10.9.9.9');
+test('sin servicioBase (documento inexistente): argumento > default; las FICHADAS_* ya no cuentan (US6)', () => {
+  const o = parseCliArgs(['--host', '10.1.1.1', '--port', '6000'], { FICHADAS_HOST: '10.9.9.9', FICHADAS_TIMEOUT_MS: '9000' });
+  assert.equal(o.host, '10.1.1.1');
   assert.equal(o.port, 6000);
-  assert.equal(o.timeoutMs, 9000);
-  assert.deepEqual(o.avisos, []);
+  assert.equal(o.timeoutMs, 5000, 'FICHADAS_TIMEOUT_MS ya no se lee');
+  assert.equal(o.avisos.length, 2, 'avisa por las dos variables que difieren');
 });
 
 test('resolverParametrosServicio: aviso de booleano y resumen en el formato del .env', () => {

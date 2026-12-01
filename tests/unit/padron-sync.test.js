@@ -1,8 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { crearSincronizadorPadron } from '../../src/web/padron-sync.js';
 import { ConfiguracionPadronInvalidaError } from '../../src/db/oracle-roster-config.js';
 
@@ -29,15 +26,26 @@ const envOracle = {
   RRHH_ORACLE_COLUMNA_FECHA_INGRESO: 'FECHA_INGRESO',
 };
 
+// feature 044 (US6): el destino es el padrón de la persistencia (TM_PADRON*); acá, uno en memoria.
+function padronEnMemoria() {
+  const snapshots = new Map();
+  return {
+    snapshots,
+    async guardarSnapshot({ periodo, empleados, vista = null }) {
+      const datos = { generadoEn: '2026-08-03T00:00:00.000Z', vista, empleados };
+      snapshots.set(periodo, datos);
+      return datos;
+    },
+  };
+}
 function conRepoTemporal(fn) {
-  const repoDir = mkdtempSync(join(tmpdir(), 'padron-sync-'));
-  return Promise.resolve(fn(repoDir)).finally(() => rmSync(repoDir, { recursive: true, force: true }));
+  return Promise.resolve(fn(padronEnMemoria()));
 }
 
 test('sincronizarPadronOracle escribe el snapshot del período actual con fechaIngreso', () =>
-  conRepoTemporal(async (repoDir) => {
+  conRepoTemporal(async (padron) => {
     const sincronizar = crearSincronizadorPadron({
-      repoDir,
+      padron,
       env: envOracle,
       connectionFactory: fakeConnectionFactory([
         { LEGAJO: 1, CATEGORIA: 'ADMIN', NOMBRE: 'Ana Pérez', FECHA_INGRESO: '2020-01-15' },
@@ -51,15 +59,15 @@ test('sincronizarPadronOracle escribe el snapshot del período actual con fechaI
     assert.equal(resultado.empleados[0].fechaIngreso, '2020-01-15');
     assert.equal(resultado.vista, 'RRHH.V_PADRON');
 
-    const enDisco = JSON.parse(readFileSync(join(repoDir, 'P202608', 'padron.json'), 'utf8'));
-    assert.equal(enDisco.empleados[0].fechaIngreso, '2020-01-15');
-    assert.equal(enDisco.vista, 'RRHH.V_PADRON');
+    const guardado = padron.snapshots.get('202608');
+    assert.equal(guardado.empleados[0].fechaIngreso, '2020-01-15');
+    assert.equal(guardado.vista, 'RRHH.V_PADRON');
   }));
 
 test('sincronizarPadronOracle rechaza si Oracle no devuelve legajos', () =>
-  conRepoTemporal(async (repoDir) => {
+  conRepoTemporal(async (padron) => {
     const sincronizar = crearSincronizadorPadron({
-      repoDir,
+      padron,
       env: envOracle,
       connectionFactory: fakeConnectionFactory([]),
       now: () => new Date('2026-08-03T00:00:00Z'),
@@ -68,7 +76,7 @@ test('sincronizarPadronOracle rechaza si Oracle no devuelve legajos', () =>
   }));
 
 test('sincronizarPadronOracle rechaza si falta configuración Oracle', () =>
-  conRepoTemporal(async (repoDir) => {
-    const sincronizar = crearSincronizadorPadron({ repoDir, env: {} });
+  conRepoTemporal(async (padron) => {
+    const sincronizar = crearSincronizadorPadron({ padron, env: {} });
     await assert.rejects(sincronizar(), ConfiguracionPadronInvalidaError);
   }));

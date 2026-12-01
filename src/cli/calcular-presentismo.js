@@ -1,4 +1,3 @@
-import { loadCategoriasConfig } from '../presentismo/config/categorias-config.js';
 import { createPresentismoLogger } from '../presentismo/logging/presentismo-logger.js';
 import { createCalcularPresentismoService } from '../presentismo/service/calcular-presentismo-service.js';
 import { createOracleRosterRepository } from '../db/oracle-roster-repository.js';
@@ -7,9 +6,7 @@ import { createOracleEmployeeCategoryProvider } from '../presentismo/adapters/or
 import { crearPersistencia } from '../db/fabrica-persistencia.js';
 import { leerExportsDeSesion } from '../output/sesiones-export.js';
 import { Clasificacion, mesActualPeriodo, exigirPeriodoAbierto } from '../presentismo/domain/calendario-mes.js';
-import { rutaCarpetaPeriodo, ARCHIVO_PADRON } from '../presentismo/domain/periodo-storage.js';
 import { parseHoraMinuto, formatHoraMinuto } from '../presentismo/domain/tiempo.js';
-import { join } from 'node:path';
 
 // CLI del dominio de presentismo (contracts/cli-presentismo.md).
 // Precedencia de configuración: argumento CLI > variable de entorno > default.
@@ -57,9 +54,18 @@ function normalizarClasificacion(valor) {
   throw new Error(`clasificación inválida "${valor}" (Laborable | NoLaborable | Feriado)`);
 }
 
-function cargarCategoriasConfig(args) {
-  const configPath = resolver(args['config'], 'PRESENTISMO_CATEGORIAS_CONFIG', './config/categorias.json');
-  return loadCategoriasConfig(configPath);
+// feature 044: la configuración (categorías/modalidades) sale de la base (TM_CONFIGURACION).
+let configStoreCompartido = null;
+async function configStoreDe(args) {
+  if (!configStoreCompartido) {
+    configStoreCompartido = persistenciaDe(args).crearConfigStore();
+    await configStoreCompartido.refrescar();
+  }
+  return configStoreCompartido;
+}
+
+async function cargarCategoriasConfig(args) {
+  return (await configStoreDe(args)).categoriasConfig;
 }
 
 // Construye el proveedor de categoría/padrón Oracle (solo lectura, Principio II).
@@ -71,9 +77,9 @@ function construirCategoryProviderOracle() {
   return createOracleEmployeeCategoryProvider({ repository });
 }
 
-// Fuente del padrón: 'archivo' (snapshot local, sin DB) u 'oracle' (consulta viva).
-// Precedencia: --padron > PRESENTISMO_PADRON > default 'archivo' (Principio VI: se
-// opera sobre el snapshot; Oracle se toca solo al sincronizar).
+// Fuente del padrón: 'archivo' (snapshot del período en la base, TM_PADRON) u 'oracle' (consulta
+// viva a RRHH). Precedencia: --padron > PRESENTISMO_PADRON > default 'archivo' (se opera sobre el
+// snapshot; RRHH se toca solo al sincronizar). El nombre 'archivo' se conserva por compatibilidad.
 function resolverFuentePadron(args) {
   const fuente = String(resolver(args['padron'], 'PRESENTISMO_PADRON', 'archivo')).toLowerCase();
   if (fuente !== 'archivo' && fuente !== 'oracle') {
@@ -82,51 +88,36 @@ function resolverFuentePadron(args) {
   return fuente;
 }
 
-// Devuelve el EmployeeCategoryProvider según la fuente elegida. Para 'archivo'
-// lee el snapshot local del MES EN CURSO (013-reestructurar-data-periodos,
-// FR-004): `--padron-file`/`PRESENTISMO_PADRON_FILE` fueron retirados, ver
-// contracts/storage-layout.md.
+// Devuelve el EmployeeCategoryProvider según la fuente elegida. Para 'archivo' lee el snapshot del
+// MES EN CURSO guardado en la base (013-reestructurar-data-periodos, FR-004).
 function construirCategoryProvider(args) {
   if (resolverFuentePadron(args) === 'oracle') {
     return construirCategoryProviderOracle();
   }
-  // Snapshot local del mes en curso (archivo u Oracle db_empleados, según PRESENTISMO_PERSISTENCIA).
   return persistenciaDe(args).categoryProvider;
 }
 
-// Raíz del repo de presentismo (013-reestructurar-data-periodos): las
-// fichadas viven en `<repo-dir>/P<periodo>/fichadas.json`
-// (contracts/storage-layout.md); `--fichadas-archive-dir`/`PRESENTISMO_FICHADAS_DIR`
-// fueron retirados (ya no hay una subcarpeta de fichadas separada del período).
-function rutaRepoDir(args) {
-  return resolver(args['repo-dir'], 'PRESENTISMO_REPO_DIR', './data/presentismo');
-}
-
-// feature 044: persistencia de la fábrica (`PRESENTISMO_PERSISTENCIA=archivo|oracle`), una por
-// invocación del CLI; `main()` la cierra al terminar (el pool de Oracle mantendría vivo el proceso).
+// feature 044: persistencia de DB_EMPLEADOS, una por invocación del CLI; `main()` la cierra al
+// terminar (el pool de Oracle mantendría vivo el proceso).
 let persistenciaCompartida = null;
-function persistenciaDe(args) {
-  persistenciaCompartida ??= crearPersistencia({ env: { ...process.env, PRESENTISMO_REPO_DIR: rutaRepoDir(args) } });
+function persistenciaDe() {
+  persistenciaCompartida ??= crearPersistencia({ env: process.env });
   return persistenciaCompartida;
 }
 
 // Dónde quedó el snapshot del padrón, para los mensajes del CLI.
-function destinoSnapshot(args, periodo) {
-  return process.env.PRESENTISMO_PERSISTENCIA === 'oracle'
-    ? `Oracle (TM_PADRON, período ${periodo})`
-    : join(rutaCarpetaPeriodo(rutaRepoDir(args), periodo), ARCHIVO_PADRON);
+function destinoSnapshot(_args, periodo) {
+  return `la base (TM_PADRON, período ${periodo})`;
 }
 
-function construirServicio(args, { categoryProvider = null } = {}) {
-  const repoDir = rutaRepoDir(args);
+async function construirServicio(args, { categoryProvider = null } = {}) {
   const logDir = resolver(args['log-dir'], 'PRESENTISMO_LOG_DIR', './logs');
 
-  const categoriasConfig = cargarCategoriasConfig(args);
+  const categoriasConfig = await cargarCategoriasConfig(args);
   const repo = persistenciaDe(args).repo;
   const logger = createPresentismoLogger({ logDir });
-  // Las fichadas del cálculo salen del archivo acumulativo por período
-  // (poblado con `importar-fichadas`). Si el período no fue importado, el
-  // provider devuelve lista vacía y el cálculo procede sin fichadas.
+  // Las fichadas del cálculo salen de TM_FICHADAS (las guarda el servicio de fichadas o
+  // `importar-fichadas`). Sin fichadas del período, el cálculo procede sin ellas.
   const fichadasProvider = persistenciaDe(args).fichadasProvider;
 
   return createCalcularPresentismoService({ repo, categoriasConfig, logger, categoryProvider, fichadasProvider });
@@ -159,7 +150,7 @@ async function asegurarPadronDelPeriodo(args, periodo) {
 async function cmdGenerarCalendario(args) {
   const periodo = args['periodo'];
   if (!periodo) throw new Error('falta --periodo YYYYMM');
-  const svc = construirServicio(args);
+  const svc = await construirServicio(args);
   const cal = await svc.generarCalendario(periodo);
   await asegurarPadronDelPeriodo(args, periodo);
   const conteo = cal.dias.reduce((acc, d) => {
@@ -177,7 +168,7 @@ async function cmdReclasificar(args) {
     throw new Error('uso: reclasificar --periodo YYYYMM --fecha YYYY-MM-DD --clasificacion <Laborable|NoLaborable|Feriado> --autor <id>');
   }
   const clasificacion = normalizarClasificacion(args['clasificacion']);
-  const svc = construirServicio(args);
+  const svc = await construirServicio(args);
   await svc.reclasificarDia(periodo, fecha, clasificacion, args['autor'] ?? null);
   console.log(`Día ${fecha} reclasificado como ${clasificacion} en ${periodo}`);
 }
@@ -216,7 +207,7 @@ async function cmdCalcular(args) {
   } catch (err) {
     console.error(`Aviso: padrón no disponible (${err.message}).`);
   }
-  const svc = construirServicio(args, { categoryProvider });
+  const svc = await construirServicio(args, { categoryProvider });
 
   let resultados;
   if (args['legajo']) {
@@ -244,11 +235,11 @@ async function cmdCalcular(args) {
 }
 
 // Lista el padrón de empleados activos con su categoría (solo lectura). Cruza
-// con categorias.json para marcar si cada categoría está configurada y con qué
+// con la configuración de categorías para marcar si cada categoría está configurada y con qué
 // modalidad, así se detectan categorías del padrón sin mapear (FR-035).
 async function cmdListarPadron(args) {
   const formato = resolver(args['formato'], null, 'tabla');
-  const categoriasConfig = cargarCategoriasConfig(args);
+  const categoriasConfig = await cargarCategoriasConfig(args);
 
   const categoryProvider = construirCategoryProvider(args);
   const activos = await categoryProvider.listar();
@@ -279,7 +270,7 @@ async function cmdListarPadron(args) {
   }
   const sinConfigurar = filas.filter((f) => !f.configurada).length;
   if (sinConfigurar > 0) {
-    console.log(`  ⚠ ${sinConfigurar} legajo(s) con categoría ausente o no configurada en categorias.json`);
+    console.log(`  ⚠ ${sinConfigurar} legajo(s) con categoría ausente o no configurada (Configuración › Categorías)`);
   }
 }
 
@@ -314,7 +305,6 @@ async function cmdImportarFichadas(args) {
   const periodo = args['periodo'];
   if (!periodo || !/^\d{6}$/.test(String(periodo))) throw new Error('falta --periodo YYYYMM válido');
   const inputDir = resolver(args['fichadas-dir'], 'FICHADAS_OUTPUT_DIR', './output');
-  const repoDir = rutaRepoDir(args);
 
   // 013-reestructurar-data-periodos (FR-006, research.md §4): incorporar
   // fichadas a un período cerrado se rechaza, igual que cualquier otra
@@ -343,10 +333,7 @@ async function cmdImportarFichadas(args) {
   });
 
   console.log(`Fichadas importadas al período ${periodo}: +${agregadas} nuevas (${duplicadas} duplicadas) → ${total} en total`);
-  const destino = process.env.PRESENTISMO_PERSISTENCIA === 'oracle'
-    ? 'Oracle (TM_FICHADAS)'
-    : `${repoDir}/P${periodo}/fichadas.json`;
-  console.log(`  origen: ${archivos} archivo(s) de sesión en ${inputDir} → ${destino}`);
+  console.log(`  origen: ${archivos} archivo(s) de sesión en ${inputDir} → la base (TM_FICHADAS)`);
   if (sinFecha > 0) console.log(`  ⚠ ${sinFecha} fichada(s) sin fecha no se pudieron imputar a un período (omitidas)`);
   if (errores.length > 0) console.log(`  ⚠ ${errores.length} archivo(s) ilegibles omitidos: ${errores.join(', ')}`);
 }
@@ -373,7 +360,7 @@ async function cmdCorreccion(args) {
   if (!periodo || !fecha || !Number.isInteger(legajo)) {
     throw new Error('uso: correccion --periodo YYYYMM --legajo N --fecha YYYY-MM-DD (--horas HH:MM | --revertir) --autor <id> --motivo "<texto>"');
   }
-  const svc = construirServicio(args);
+  const svc = await construirServicio(args);
   if (args['revertir']) {
     await svc.revertirCorreccion({ periodo, legajo, fecha, autor: args['autor'] ?? null });
     console.log(`Corrección revertida: legajo ${legajo} ${fecha}`);
@@ -392,7 +379,7 @@ async function cmdPausa(args) {
   if (!periodo || !Number.isInteger(legajo)) {
     throw new Error('uso: pausa --periodo YYYYMM --legajo N --fecha YYYY-MM-DD (--desde HH:MM --hasta HH:MM | --revertir <id>) --autor <id> --motivo "<texto>"');
   }
-  const svc = construirServicio(args);
+  const svc = await construirServicio(args);
   if (args['revertir']) {
     const id = typeof args['revertir'] === 'string' ? args['revertir'] : null;
     if (!id) throw new Error('--revertir requiere el id de la pausa');
@@ -420,7 +407,7 @@ async function cmdPausa(args) {
 async function cmdCerrarPeriodo(args) {
   const periodo = args['periodo'];
   if (!periodo) throw new Error('uso: cerrar-periodo --periodo YYYYMM --autor <id>');
-  const svc = construirServicio(args);
+  const svc = await construirServicio(args);
   const cal = await svc.cerrarPeriodo(periodo, args['autor'] ?? null);
   console.log(`Período ${periodo} cerrado por "${cal.cierre.autor ?? '(sin autor)'}" el ${cal.cierre.fechaHora}`);
 }
@@ -430,7 +417,7 @@ async function cmdCerrarPeriodo(args) {
 async function cmdReabrirPeriodo(args) {
   const periodo = args['periodo'];
   if (!periodo) throw new Error('uso: reabrir-periodo --periodo YYYYMM --autor <id>');
-  const svc = construirServicio(args);
+  const svc = await construirServicio(args);
   const cal = await svc.reabrirPeriodo(periodo, args['autor'] ?? null);
   console.log(`Período ${periodo} reabierto por "${cal.reapertura.autor ?? '(sin autor)'}" el ${cal.reapertura.fechaHora}`);
 }

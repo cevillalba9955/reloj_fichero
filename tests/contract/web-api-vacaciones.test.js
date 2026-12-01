@@ -1,14 +1,17 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   crearEntornoFichadasHoy,
   fechaDelMes,
   fechaDelMesSiguiente,
 } from '../helpers/fichadas-hoy-entorno.js';
-import { createFileVacacionesRepository } from '../../src/presentismo/adapters/file-vacaciones-repository.js';
 import { calcularIncrementosPendientes, calcularAntiguedadAnios, diasPorAntiguedad } from '../../src/presentismo/domain/vacaciones.js';
-import { loadVacacionesConfig } from '../../src/presentismo/config/vacaciones-config.js';
+import { parseVacacionesConfig } from '../../src/presentismo/config/vacaciones-config.js';
 import { hoyLocal } from '../../src/presentismo/domain/calendario-mes.js';
+import { omitirSinBase, cerrarBasePruebas, sembrarVacacionesLegajo, configuracionDePrueba } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // spec 015 — Contrato de la API de "Control de Vacaciones Anual".
 // Ver specs/015-control-vacaciones/contracts/web-api.md.
@@ -24,15 +27,14 @@ function entorno(extra = {}) {
   });
 }
 
-async function seedSaldo(repoDir, legajo, saldo) {
-  const repo = createFileVacacionesRepository({ repoDir });
-  await repo.guardarLegajo(legajo, { saldo, ultimoIncrementoAplicado: null, movimientos: [] });
+async function seedSaldo(_e, legajo, saldo) {
+  await sembrarVacacionesLegajo(legajo, { saldo, ultimoIncrementoAplicado: null, movimientos: [] });
 }
 
-test('POST /api/vacaciones/asignaciones → 200, descuenta el saldo (US1, Acceptance Scenario 1)', async () => {
+test('POST /api/vacaciones/asignaciones → 200, descuenta el saldo (US1, Acceptance Scenario 1)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const fechaInicio = fechaDelMes(5);
     const res = await fetch(`${e.base}/api/vacaciones/asignaciones`, {
       method: 'POST',
@@ -46,14 +48,14 @@ test('POST /api/vacaciones/asignaciones → 200, descuenta el saldo (US1, Accept
     assert.equal(body.cantidadDias, 7);
     assert.ok(body.asignacionId);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/vacaciones/asignaciones permite saldo negativo (Acceptance Scenario 2)', async () => {
+test('POST /api/vacaciones/asignaciones permite saldo negativo (Acceptance Scenario 2)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 3);
+    await seedSaldo(e, 1, 3);
     const res = await fetch(`${e.base}/api/vacaciones/asignaciones`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -62,11 +64,11 @@ test('POST /api/vacaciones/asignaciones permite saldo negativo (Acceptance Scena
     assert.equal(res.status, 200);
     assert.equal((await res.json()).saldoResultante, -2);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/vacaciones/asignaciones sin fechaInicio → 400 VACACIONES_INVALIDA', async () => {
+test('POST /api/vacaciones/asignaciones sin fechaInicio → 400 VACACIONES_INVALIDA', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const res = await fetch(`${e.base}/api/vacaciones/asignaciones`, {
@@ -77,11 +79,11 @@ test('POST /api/vacaciones/asignaciones sin fechaInicio → 400 VACACIONES_INVAL
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'VACACIONES_INVALIDA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/vacaciones/asignaciones con cantidadDias <= 0 → 400 VACACIONES_INVALIDA', async () => {
+test('POST /api/vacaciones/asignaciones con cantidadDias <= 0 → 400 VACACIONES_INVALIDA', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const res = await fetch(`${e.base}/api/vacaciones/asignaciones`, {
@@ -92,15 +94,15 @@ test('POST /api/vacaciones/asignaciones con cantidadDias <= 0 → 400 VACACIONES
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'VACACIONES_INVALIDA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/vacaciones/asignaciones sobre un período sin calendario generado → 404 CALENDARIO_NO_GENERADO', async () => {
+test('POST /api/vacaciones/asignaciones sobre un período sin calendario generado → 404 CALENDARIO_NO_GENERADO', { skip: omitirSinBase }, async () => {
   // Sin incluirMesSiguiente: el mes siguiente no tiene calendario.
   const e = await crearEntornoFichadasHoy({ padron: PADRON, clasificaciones: {}, incluirMesSiguiente: false });
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const res = await fetch(`${e.base}/api/vacaciones/asignaciones`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -109,14 +111,14 @@ test('POST /api/vacaciones/asignaciones sobre un período sin calendario generad
     assert.equal(res.status, 404);
     assert.equal((await res.json()).error.codigo, 'CALENDARIO_NO_GENERADO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/vacaciones/asignaciones sobre un período cerrado → 409 PERIODO_CERRADO', async () => {
+test('POST /api/vacaciones/asignaciones sobre un período cerrado → 409 PERIODO_CERRADO', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const cierre = await fetch(`${e.base}/api/calendarios/${e.periodo}/cerrar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -132,18 +134,18 @@ test('POST /api/vacaciones/asignaciones sobre un período cerrado → 409 PERIOD
     assert.equal(res.status, 409);
     assert.equal((await res.json()).error.codigo, 'PERIODO_CERRADO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/vacaciones/asignaciones sobre un día con Justificación vigente → 409 VACACIONES_SUPERPUESTA listando las fechas', async () => {
+test('POST /api/vacaciones/asignaciones sobre un día con Justificación vigente → 409 VACACIONES_SUPERPUESTA listando las fechas', { skip: omitirSinBase }, async () => {
   // El día en conflicto se fuerza Laborable: el calendario del entorno es lun-vie
   // y `fechaDelMes(8)` puede caer en fin de semana (No Laborable), donde la
   // Justificación se rechazaría y el test dependería del mes en que corra.
   const fechaConflicto = fechaDelMes(8);
   const e = await entorno({ clasificaciones: { [fechaConflicto]: 'Laborable' } });
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const justif = await fetch(`${e.base}/api/justificaciones`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -162,19 +164,19 @@ test('POST /api/vacaciones/asignaciones sobre un día con Justificación vigente
     assert.match(body.error.mensaje, new RegExp(fechaConflicto));
 
     // FR-007: no debe haber quedado ningún registro parcial de esta asignación.
-    const repo = createFileVacacionesRepository({ repoDir: e.repoDir });
+    const repo = e.persistencia.vacacionesRepo;
     assert.deepEqual(await repo.listarAsignaciones(1), []);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // research.md §1 (guardrail de origen): el revert genérico de 012 nunca debe
 // tocar una Justificación-espejo de vacaciones.
-test('DELETE /api/justificaciones sobre un día de una Asignación de Vacaciones vigente → 409 JUSTIFICACION_ES_VACACIONES', async () => {
+test('DELETE /api/justificaciones sobre un día de una Asignación de Vacaciones vigente → 409 JUSTIFICACION_ES_VACACIONES', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const fechaInicio = fechaDelMes(5);
     const asignar = await fetch(`${e.base}/api/vacaciones/asignaciones`, {
       method: 'POST',
@@ -191,7 +193,7 @@ test('DELETE /api/justificaciones sobre un día de una Asignación de Vacaciones
     assert.equal(res.status, 409);
     assert.equal((await res.json()).error.codigo, 'JUSTIFICACION_ES_VACACIONES');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -207,7 +209,7 @@ const PADRON_US2 = [
 // que debería aplicar el servicio (misma config/hoy), para no hardcodear un
 // número que dependa de la fecha real de ejecución de la suite.
 function totalIncrementoPendiente(fechaIngreso) {
-  const config = loadVacacionesConfig('./config/vacaciones.json');
+  const config = parseVacacionesConfig(configuracionDePrueba().vacaciones);
   const pendientes = calcularIncrementosPendientes({
     fechaIngreso,
     ultimoIncrementoAplicado: null,
@@ -218,10 +220,10 @@ function totalIncrementoPendiente(fechaIngreso) {
   return pendientes.reduce((acc, c) => acc + c.dias, 0);
 }
 
-test('GET /api/vacaciones → 200, lista antigüedad/saldo/próximo incremento; legajo sin fechaIngreso queda pendiente (US2)', async () => {
+test('GET /api/vacaciones → 200, lista antigüedad/saldo/próximo incremento; legajo sin fechaIngreso queda pendiente (US2)', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({ padron: PADRON_US2, clasificaciones: {}, incluirMesSiguiente: true });
   try {
-    await seedSaldo(e.repoDir, 1, 5);
+    await seedSaldo(e, 1, 5);
     const res = await fetch(`${e.base}/api/vacaciones`);
     assert.equal(res.status, 200);
     const { legajos } = await res.json();
@@ -232,7 +234,7 @@ test('GET /api/vacaciones → 200, lista antigüedad/saldo/próximo incremento; 
     assert.equal(legajo1.pendienteFechaIngreso, false);
     assert.ok(Number.isInteger(legajo1.antiguedadAnios));
     assert.match(legajo1.proximoIncremento, /^\d{4}-\d{2}-\d{2}$/);
-    const config = loadVacacionesConfig('./config/vacaciones.json');
+    const config = parseVacacionesConfig(configuracionDePrueba().vacaciones);
     const antiguedadAlProximoIncremento = calcularAntiguedadAnios('2018-03-01', legajo1.proximoIncremento);
     assert.equal(
       legajo1.proximoIncrementoDias,
@@ -247,14 +249,14 @@ test('GET /api/vacaciones → 200, lista antigüedad/saldo/próximo incremento; 
     assert.equal(legajo2.pendienteFechaIngreso, true, 'Acceptance Scenario US2.3');
     assert.equal(legajo2.saldo, 0, 'legajo nuevo sin movimientos: saldo implícito 0');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /api/vacaciones/{legajo} → 200, historial de movimientos y asignaciones (US2, Acceptance Scenario 2)', async () => {
+test('GET /api/vacaciones/{legajo} → 200, historial de movimientos y asignaciones (US2, Acceptance Scenario 2)', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({ padron: PADRON_US2, clasificaciones: {}, incluirMesSiguiente: true });
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const fechaInicio = fechaDelMes(5);
     await fetch(`${e.base}/api/vacaciones/asignaciones`, {
       method: 'POST',
@@ -275,15 +277,15 @@ test('GET /api/vacaciones/{legajo} → 200, historial de movimientos y asignacio
     assert.equal(body.asignaciones.length, 1);
     assert.equal(body.asignaciones[0].vigente, true);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // US4 (FR-014/FR-015).
-test('DELETE /api/vacaciones/asignaciones/{id} → 200, repone el saldo (US4, Acceptance Scenario 1)', async () => {
+test('DELETE /api/vacaciones/asignaciones/{id} → 200, repone el saldo (US4, Acceptance Scenario 1)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 7);
+    await seedSaldo(e, 1, 7);
     const fechaInicio = fechaDelMes(5);
     const asignar = await (
       await fetch(`${e.base}/api/vacaciones/asignaciones`, {
@@ -305,11 +307,11 @@ test('DELETE /api/vacaciones/asignaciones/{id} → 200, repone el saldo (US4, Ac
     assert.equal(body.revertida, true);
     assert.equal(body.saldoResultante, 7);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('DELETE /api/vacaciones/asignaciones/{id} sobre un id inexistente o ya revertido → 404 VACACIONES_NO_ENCONTRADA (US4, Acceptance Scenario 2)', async () => {
+test('DELETE /api/vacaciones/asignaciones/{id} sobre un id inexistente o ya revertido → 404 VACACIONES_NO_ENCONTRADA (US4, Acceptance Scenario 2)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const resInexistente = await fetch(`${e.base}/api/vacaciones/asignaciones/no-existe`, {
@@ -320,7 +322,7 @@ test('DELETE /api/vacaciones/asignaciones/{id} sobre un id inexistente o ya reve
     assert.equal(resInexistente.status, 404);
     assert.equal((await resInexistente.json()).error.codigo, 'VACACIONES_NO_ENCONTRADA');
 
-    await seedSaldo(e.repoDir, 1, 5);
+    await seedSaldo(e, 1, 5);
     const asignar = await (
       await fetch(`${e.base}/api/vacaciones/asignaciones`, {
         method: 'POST',
@@ -342,6 +344,6 @@ test('DELETE /api/vacaciones/asignaciones/{id} sobre un id inexistente o ya reve
     assert.equal(resYaRevertida.status, 404);
     assert.equal((await resYaRevertida.json()).error.codigo, 'VACACIONES_NO_ENCONTRADA');
   } finally {
-    e.close();
+    await e.close();
   }
 });

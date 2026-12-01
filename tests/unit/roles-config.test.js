@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseRolesConfig, loadRolesConfig } from '../../src/config/roles-config.js';
+import { parseRolesConfig } from '../../src/config/roles-config.js';
 
 // feature 016 (Foundational T005/T006) — roles-config.js: carga válida,
 // degradación (no fail-fast) ante rolPorDefecto/mapeo inválidos o archivo
@@ -56,37 +56,4 @@ test('entrada de mapeo con valor inválido se ignora, el resto del mapeo sigue v
 test('mapeo no-objeto (array) se ignora, no lanza', () => {
   const config = parseRolesConfig({ mapeo: ['no', 'es', 'objeto'] });
   assert.equal(config.mapear('lo-que-sea'), 'lector');
-});
-
-test('loadRolesConfig: archivo ausente cae a la configuración por defecto', () => {
-  const { raiz, ruta } = rolesTmp();
-  try {
-    const config = loadRolesConfig(join(raiz, 'no-existe.json'));
-    assert.equal(config.rolPorDefecto, 'lector');
-    assert.equal(config.mapear('X'), 'lector');
-  } finally {
-    rmSync(raiz, { recursive: true, force: true });
-  }
-});
-
-test('loadRolesConfig: JSON inválido no lanza, cae a la configuración por defecto', () => {
-  const { raiz, ruta } = rolesTmp('{ esto no es json');
-  try {
-    const config = loadRolesConfig(ruta);
-    assert.equal(config.rolPorDefecto, 'lector');
-  } finally {
-    rmSync(raiz, { recursive: true, force: true });
-  }
-});
-
-test('loadRolesConfig: archivo válido se parsea igual que parseRolesConfig', () => {
-  const { raiz, ruta } = rolesTmp(
-    JSON.stringify({ rolPorDefecto: 'lector', mapeo: { RRHH_ADMIN: 'configurador' } }),
-  );
-  try {
-    const config = loadRolesConfig(ruta);
-    assert.equal(config.mapear('RRHH_ADMIN'), 'configurador');
-  } finally {
-    rmSync(raiz, { recursive: true, force: true });
-  }
 });

@@ -1,8 +1,12 @@
 # Despliegue del servicio de fichadas en Linux (systemd)
 
 Guía reproducible para correr el **servicio-fichadas-programado** (feature 002) como daemon
-de producción en un servidor Linux, con **persistencia de fichadas** (feature 005) hacia el
-archivo por período que consume el cálculo de presentismo (feature 004).
+de producción en un servidor Linux, con **persistencia de fichadas** (feature 005) en la base Oracle
+propia `DB_EMPLEADOS`, de donde las toma el cálculo de presentismo (feature 004).
+
+> **Desde la feature 044 todo el estado y la configuración viven en la base** (`DB_EMPLEADOS`):
+> la base se instala y actualiza **antes** que la aplicación, según [despliegue-bd.md](despliegue-bd.md).
+> `data/` y `config/*.json` ya no se leen ni se escriben.
 
 Cubre también el despliegue de la **interfaz web de presentismo** (frontend + API, features 007 +
 008 + 010) como servicio systemd aparte — ver [§8](#8-despliegue-de-la-interfaz-web-frontend--api) —
@@ -31,12 +35,13 @@ sudo deploy/actualizar.sh            # actualización (§7 + §8.8): pull, deps,
 
 Queda manual (el script lo detecta y avisa):
 
-- **Editar `.env`** con la IP real del reloj (`FICHADAS_HOST`) y demás valores de §3. En la
-  primera corrida, si no existe, el script lo crea desde la plantilla y se detiene para que lo
-  edites; re-ejecutarlo después.
-- **El snapshot del padrón** (`data/presentismo/padron.json`): generarlo con
-  `sincronizar-padron` (requiere Oracle, §3) o copiarlo desde otra máquina. Su ausencia no
-  frena la instalación.
+- **La base `DB_EMPLEADOS`** instalada antes ([despliegue-bd.md](despliegue-bd.md)).
+- **Editar `.env`** con `DB_EMPLEADOS_*` y demás valores de §3. En la primera corrida, si no
+  existe, el script lo crea desde la plantilla y se detiene para que lo edites; re-ejecutarlo después.
+- **La IP del reloj**: se carga en la página **Configuración › Reloj y servicio** (se guarda en la
+  base); el servicio la toma al reiniciarse.
+- **El snapshot del padrón** del mes en curso: botón "Sincronizar padrón" de la página
+  Configuración, o `sincronizar-padron` (requiere `RRHH_ORACLE_*`, §3).
 - **El canal de control de la consulta manual al reloj** (§8.7): definir
   `FICHADAS_CONTROL_PORT=5006` en `.env` y reiniciar ambos servicios.
 
@@ -56,10 +61,11 @@ hacen los scripts y para troubleshooting.
   sudo -u rs956 env "PATH=$PATH" node --version   # debe imprimir >= v20.12
   ```
   Si da `command not found`, Node no está donde `rs956`/`sudo` lo ven → instalarlo en `/usr/bin`.
-- **Red**: el servidor debe alcanzar el reloj RS596 en `FICHADAS_HOST:5005` (TCP).
-- **Oracle**: sólo se necesita alcance/credenciales para el paso puntual de generar el snapshot
-  del padrón (`sincronizar-padron`), **no** en runtime. `oracledb` corre en modo *thin* (sin
-  Oracle Instant Client).
+- **Red**: el servidor debe alcanzar el reloj RS596 (TCP, puerto 5005 por defecto) y la base
+  Oracle de `DB_EMPLEADOS`.
+- **Oracle**: la base propia `DB_EMPLEADOS` se usa **en runtime** (web, servicio y CLI). El padrón
+  de RRHH (otra base, solo lectura) se consulta solo al sincronizar. `oracledb` corre en modo
+  *thin* (sin Oracle Instant Client).
 
 ## 2. Instalación
 
@@ -88,36 +94,32 @@ Partir de las plantillas versionadas:
 sudo -u rs956 cp .env.example .env
 ```
 
-Editar `.env` con al menos:
+Editar `.env` con al menos (ver `.env.example`):
 
 ```dotenv
-FICHADAS_HOST=<ip-del-reloj>            # obligatorio
-FICHADAS_PADRON=archivo
-FICHADAS_ROSTER_CONFIG=./config/active-employees.json   # padrón fijo del servicio de fichadas (no ligado a períodos)
+DB_EMPLEADOS_USER=DB_EMPLEADOS                 # base propia (lectura/escritura)
+DB_EMPLEADOS_PASSWORD=<contraseña>
+DB_EMPLEADOS_CONNECT_STRING=<host>:1521/<servicio>
+FICHADAS_CONTROL_PORT=5006                     # consulta manual al reloj desde la web (§8.7)
 ```
 
-> 013-reestructurar-data-periodos: el padrón de presentismo ya NO es un archivo
-> único (`PRESENTISMO_PADRON_FILE` fue retirado); ahora es por período, siempre
-> `<PRESENTISMO_REPO_DIR>/P<periodo>/padron.json`, y las fichadas viven en
-> `<PRESENTISMO_REPO_DIR>/P<periodo>/fichadas.json` (`PRESENTISMO_FICHADAS_DIR`
-> también fue retirado). No hay nada que configurar aparte de
-> `PRESENTISMO_REPO_DIR`.
+y `RRHH_ORACLE_*` para sincronizar el padrón. La IP y el puerto del reloj, los intervalos de sondeo
+y la ventana de entrada **ya no van en `.env`**: se editan en la página **Configuración › Reloj
+y servicio** y se guardan en la base (si un `.env` viejo todavía tiene `FICHADAS_HOST` u otras
+`FICHADAS_*`, el servicio lo avisa al arrancar y usa lo de la base).
 
-Generar el **snapshot del padrón** (una vez; requiere Oracle — completar `RRHH_ORACLE_*` en
-`.env` para este paso):
+Generar el **snapshot del padrón** del mes en curso (requiere `RRHH_ORACLE_*`):
 
 ```bash
-sudo -u rs956 env "PATH=$PATH" npm run presentismo -- sincronizar-padron   # crea data/presentismo/P<mes-en-curso>/padron.json
+sudo -u rs956 env "PATH=$PATH" npm run presentismo -- sincronizar-padron   # guarda el padrón del mes en curso en la base
 ```
 
-> Alternativa sin Oracle en el servidor: generar el snapshot en otra máquina y copiar
-> `data/presentismo/padron.json` a `/opt/rs956/data/presentismo/`.
+(o el botón "Sincronizar padrón" de la página Configuración, una vez levantada la web).
 
-Asegurar permisos de escritura del usuario `rs956` sobre `logs/` y `data/presentismo/fichadas/`
-(donde el servicio persiste):
+Asegurar permisos de escritura del usuario `rs956` sobre `logs/` (lo único que escribe en disco):
 
 ```bash
-sudo -u rs956 mkdir -p /opt/rs956/logs /opt/rs956/data/presentismo/fichadas
+sudo -u rs956 mkdir -p /opt/rs956/logs
 ```
 
 ## 4. Activar el servicio y el reinicio diario
@@ -143,7 +145,7 @@ journalctl -u rs956-fichadas -f                 # ciclo inicial + resumen de est
 
 - Fuera de las ventanas de checkpoint, los ciclos se registran `omitido` (normal).
 - Dentro de una ventana, `logs/service-servicio-fichadas.ndjson` muestra ciclos `success` con
-  `fichadasNuevas`, y aparece `data/presentismo/fichadas/<periodo>.json` con las fichadas.
+  `fichadasNuevas`, y las fichadas quedan en la base (`TM_FICHADAS`; la página "Fichadas de hoy" las muestra).
 - Confirmar el consumo por el cálculo:
   ```bash
   sudo -u rs956 env "PATH=$PATH" npm run presentismo -- calcular --periodo <YYYYMM> --legajo <N> --formato tabla
@@ -164,7 +166,7 @@ sudo systemctl start rs956-fichadas-restart.service
 ```
 
 Tras el reinicio, el servicio vuelve a consultar en las ventanas del nuevo día y las fichadas
-del día previo siguen en su archivo por período (ya persistidas — no se pierden).
+del día previo siguen en la base (ya persistidas — no se pierden).
 
 ## 7. Actualización / rollback
 
@@ -181,15 +183,15 @@ sudo systemctl restart rs956-fichadas.service
 sudo systemctl disable --now rs956-fichadas.service rs956-fichadas-restart.timer
 ```
 
-Los datos persistidos en `data/presentismo/fichadas/` quedan intactos (los consume el cálculo).
+Los datos persistidos en la base quedan intactos (los consume el cálculo).
 
 ## 8. Despliegue de la interfaz web (frontend + API)
 
 La UI de presentismo (features 007 + 008: calendario mensual, generación contigua de meses y
 reclasificación) se sirve con `src/web/server.js`: expone la API en `/api` y los estáticos del
-build de React (`frontend/dist`). Opera solo sobre los archivos JSON locales del dominio —no
-toca Oracle ni el reloj— y **reutiliza la misma configuración `PRESENTISMO_*`** del cálculo
-(mismo `data/presentismo/`, `config/categorias.json` y `logs/`).
+build de React (`frontend/dist`). Lee y escribe todo en la base `DB_EMPLEADOS` (estado y
+configuración), nunca habla con el reloj (lo pide al servicio de fichadas por el control local,
+§8.7) y usa el mismo `.env` que el servicio (`DB_EMPLEADOS_*`, `logs/`).
 
 Referencias: [contrato web-api 008](../specs/008-calendario-contiguo/contracts/web-api.md).
 
@@ -230,12 +232,9 @@ sudo systemctl enable --now rs956-web.service        # arranque al boot + ya
 Si `node` no está en `/usr/bin/node`, editar `ExecStart` del unit con la ruta real
 (`which node`).
 
-> **`config/` debe ser escribible por `rs956-web.service`**: desde las páginas de
-> Configuración y Vacaciones (features 014/015), el proceso web persiste ediciones en
-> `config/categorias.json`, `config/motivos-ausencia.json` y `config/vacaciones.json`.
-> El unit ya incluye `/opt/rs956/config` en `ReadWritePaths` (junto a `logs`/`data`,
-> bajo `ProtectSystem=strict`); si se personaliza el unit sin copiar `deploy/
-> rs956-web.service` tal cual, esas escrituras fallan con `EROFS`.
+> **Escritura en disco**: desde la feature 044 la web solo escribe `logs/` (la configuración
+> editable vive en la base), por eso el unit solo deja escribible `/opt/rs956/logs` bajo
+> `ProtectSystem=strict`.
 
 ### 8.4 Verificación
 
@@ -272,7 +271,7 @@ fichadas por un **servidor de control HTTP local**, atado exclusivamente a `127.
 Flujo: `navegador → POST /api/fichadas-hoy/consultar-reloj (rs956-web) → POST /tick
 (127.0.0.1:5006, rs956-fichadas) → scheduler.tick({ forzarConsulta: true }) → reloj`. La consulta
 manual funciona **en cualquier momento** (no depende de la ventana de checkpoint del ciclo
-programado). El tick persiste las fichadas en `data/presentismo/fichadas/<periodo>.json`
+programado). El tick persiste las fichadas en la base (`TM_FICHADAS`)
 **antes** de responder, así que la vista devuelta ya las incluye. El single-flight del scheduler
 (feature 002) evita dos sesiones concurrentes.
 
@@ -299,11 +298,8 @@ Con el servicio de fichadas caído (o sin `FICHADAS_CONTROL_PORT`), la API web r
 `502 ERROR_CONSULTANDO_RELOJ` y la página conserva los datos ya mostrados. El puerto de control
 **no debe exponerse** fuera del host (no abrirlo en el firewall ni proxyearlo).
 
-Además, la página necesita que el contexto web lea el **snapshot del padrón del
-mes en curso** (`<PRESENTISMO_REPO_DIR>/P<periodo>/padron.json`, resuelto en cada
-petición) para los empleados esperados y sus nombres, y el archivo de fichadas
-del período (`<PRESENTISMO_REPO_DIR>/P<periodo>/fichadas.json`) — misma
-configuración `PRESENTISMO_REPO_DIR` de §3.
+Además, la página necesita el **snapshot del padrón del mes en curso** (en la base, resuelto en
+cada petición) para los empleados esperados y sus nombres, y las fichadas del período (`TM_FICHADAS`).
 
 Referencias: [research §4](../specs/010-fichadas-hoy/research.md),
 [contrato control-api](../specs/010-fichadas-hoy/contracts/control-api.md),
@@ -322,14 +318,13 @@ sudo systemctl restart rs956-web.service
 
 ## 9. Notas operativas
 
-- **Persistencia**: el servicio escribe las fichadas en `data/presentismo/fichadas/<periodo>.json`
-  (dedup por `rawHex`, escritura atómica). El store en memoria se usa sólo para la completitud
-  de checkpoints; la fuente durable es el archivo.
+- **Persistencia**: el servicio guarda las fichadas en la base (`TM_FICHADAS`, dedup por
+  `rawHex`). Si la base no responde, el ciclo termina en error y se reintenta; nada se borra del
+  reloj. El store en memoria se usa sólo para la completitud de checkpoints.
 - **Privacidad (Principio V)**: los logs NDJSON del servicio nunca contienen `rawHex` ni
-  credenciales; el `rawHex` (frame técnico del protocolo, no biométrico) vive sólo en el archivo
-  de fichadas.
-- **Refresco del padrón**: `data/presentismo/padron.json` es una foto. Si cambia el padrón
-  activo, reprogramar `sincronizar-padron` (requiere Oracle) y copiar/generar el snapshot.
+  credenciales; el `rawHex` (frame técnico del protocolo, no biométrico) vive sólo en `TM_FICHADAS`.
+- **Refresco del padrón**: el snapshot del mes es una foto. Si cambia el padrón activo, volver a
+  sincronizar (botón de Configuración o `sincronizar-padron`, requiere `RRHH_ORACLE_*`).
 - **Node**: mínimo 20.12 (por `--env-file-if-exists`).
 
 ## 10. Permisos de archivos

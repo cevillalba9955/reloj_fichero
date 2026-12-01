@@ -33,7 +33,7 @@ Solo para desarrollo, pruebas y despliegue de la base (`scripts/`, no las lee la
 | `PRESENTISMO_LOG_DIR`, `FICHADAS_LOG_DIR`, `FICHADAS_OUTPUT_DIR` | logs y exportes (no son estado) |
 | `ACL_HEADER_ROL` | nombre del header del que se lee el rol de origen |
 | `PRESENTISMO_HOY` | solo tests |
-| `PRESENTISMO_PERSISTENCIA` | **transitoria** (`archivo` \| `oracle`, default `archivo`); se elimina en la fase final (US6) |
+| ~~`PRESENTISMO_PERSISTENCIA`~~ | **retirada en la US6** (era transitoria `archivo` \| `oracle`); el sistema usa siempre la base |
 
 ## Se retiran de `.env.example` al final (US6)
 

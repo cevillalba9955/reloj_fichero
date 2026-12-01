@@ -1,10 +1,14 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crearEntornoFichadasHoy, fechaDelMes } from '../helpers/fichadas-hoy-entorno.js';
-import { createFileVacacionesRepository } from '../../src/presentismo/adapters/file-vacaciones-repository.js';
+import { sembrarVacacionesLegajo } from '../helpers/base-pruebas.js';
+import { omitirSinBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // feature 016 — Integración de los Acceptance Scenarios de US1/US2/US3 y del
 // Edge Case de rol indeterminado. Ver specs/016-control-acceso-roles/spec.md
@@ -34,24 +38,23 @@ async function entorno() {
 
   return {
     ...e,
-    close() {
-      e.close();
+    async close() {
+      await e.close();
       rmSync(raizRoles, { recursive: true, force: true });
     },
   };
 }
 
-async function seedSaldo(repoDir, legajo, saldo) {
-  const repo = createFileVacacionesRepository({ repoDir });
-  await repo.guardarLegajo(legajo, { saldo, ultimoIncrementoAplicado: null, movimientos: [] });
+async function seedSaldo(_e, legajo, saldo) {
+  await sembrarVacacionesLegajo(legajo, { saldo, ultimoIncrementoAplicado: null, movimientos: [] });
 }
 
 // --- US1 (P1): Lector ve todo, no modifica nada -----------------------------
 
-test('US1 AS2: rol lector no logra asignar vacaciones — el saldo queda intacto', async () => {
+test('US1 AS2: rol lector no logra asignar vacaciones — el saldo queda intacto', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const res = await fetch(`${e.base}/api/vacaciones/asignaciones`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -65,11 +68,11 @@ test('US1 AS2: rol lector no logra asignar vacaciones — el saldo queda intacto
     const body = await consulta.json();
     assert.equal(body.saldo, 10, 'el saldo no debe haberse modificado');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US1 AS1/AS3: rol lector navega Calendario y no ve Configuración', async () => {
+test('US1 AS1/AS3: rol lector navega Calendario y no ve Configuración', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const calendarios = await fetch(`${e.base}/api/calendarios`);
@@ -79,13 +82,13 @@ test('US1 AS1/AS3: rol lector navega Calendario y no ve Configuración', async (
     assert.equal(configuracion.status, 403);
     assert.equal((await configuracion.json()).error.codigo, 'ACCESO_DENEGADO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // --- Edge Case: rol indeterminado -------------------------------------------
 
-test('Edge Case: header con valor no mapeado → lector, la app sigue navegable', async () => {
+test('Edge Case: header con valor no mapeado → lector, la app sigue navegable', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const miRol = await fetch(`${e.base}/api/acl/mi-rol`, { headers: { 'X-Apex-Rol': 'ROL_QUE_NO_EXISTE' } });
@@ -94,16 +97,16 @@ test('Edge Case: header con valor no mapeado → lector, la app sigue navegable'
     const calendarios = await fetch(`${e.base}/api/calendarios`, { headers: { 'X-Apex-Rol': 'ROL_QUE_NO_EXISTE' } });
     assert.equal(calendarios.status, 200, 'sin interrupción de servicio para un rol no mapeado');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // --- US2 (P2): Editor completa el ciclo diario ------------------------------
 
-test('US2: rol editor completa una corrección de punta a punta; Configuración sigue vedada', async () => {
+test('US2: rol editor completa una corrección de punta a punta; Configuración sigue vedada', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    const fecha = fechaDelMes(3);
+    const fecha = fechaDelMes(1); // nunca futura (la API rechaza fechas futuras; el día 3 fallaba los días 1 y 2 de cada mes)
     const res = await fetch(`${e.base}/api/fichadas-hoy/correcciones`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Apex-Rol': 'RRHH_EDITOR' },
@@ -116,13 +119,13 @@ test('US2: rol editor completa una corrección de punta a punta; Configuración 
     const configuracion = await fetch(`${e.base}/api/configuracion/reloj`, { headers: { 'X-Apex-Rol': 'RRHH_EDITOR' } });
     assert.equal(configuracion.status, 403);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // --- US3 (P3): Configurador administra Configuración ------------------------
 
-test('US3: rol configurador guarda un cambio en Configuración y persiste', async () => {
+test('US3: rol configurador guarda un cambio en Configuración y persiste', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     // feature 044 (US4): la escritura lleva el token leído con el GET del documento.
@@ -138,14 +141,14 @@ test('US3: rol configurador guarda un cambio en Configuración y persiste', asyn
     const body = await relectura.json();
     assert.equal(body.host, '10.0.0.9');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US3: rol configurador también completa operaciones de Editor', async () => {
+test('US3: rol configurador también completa operaciones de Editor', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const res = await fetch(`${e.base}/api/vacaciones/asignaciones`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Apex-Rol': 'RRHH_ADMIN' },
@@ -154,6 +157,6 @@ test('US3: rol configurador también completa operaciones de Editor', async () =
     assert.equal(res.status, 200);
     assert.equal((await res.json()).saldoResultante, 7);
   } finally {
-    e.close();
+    await e.close();
   }
 });

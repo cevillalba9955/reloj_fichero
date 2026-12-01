@@ -1,9 +1,13 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crearEntornoFichadasHoy, fechaDelMes, mesActualPeriodo } from '../helpers/fichadas-hoy-entorno.js';
+import { omitirSinBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // 018-informe-cierre-periodo (T012 / T025 / T031) — Contrato de
 // POST y GET /api/calendarios/:periodo/informe-cierre.
@@ -35,18 +39,18 @@ async function cerrar(e, periodo = mesActualPeriodo(), rol = null) {
   assert.equal(res.status, 200, 'precondición: cerrar el período');
 }
 
-test('POST /informe-cierre sobre período abierto → 409 PERIODO_ABIERTO', async () => {
+test('POST /informe-cierre sobre período abierto → 409 PERIODO_ABIERTO', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const res = await fetch(`${e.base}/api/calendarios/${mesActualPeriodo()}/informe-cierre`, { method: 'POST' });
     assert.equal(res.status, 409);
     assert.equal((await res.json()).error.codigo, 'PERIODO_ABIERTO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /informe-cierre con rol lector → 403 ACCESO_DENEGADO', async () => {
+test('POST /informe-cierre con rol lector → 403 ACCESO_DENEGADO', { skip: omitirSinBase }, async () => {
   const raiz = mkdtempSync(join(tmpdir(), 'acl-informe-'));
   const rolesPath = join(raiz, 'roles.json');
   writeFileSync(rolesPath, JSON.stringify({ rolPorDefecto: 'lector', mapeo: {} }), 'utf8');
@@ -56,34 +60,34 @@ test('POST /informe-cierre con rol lector → 403 ACCESO_DENEGADO', async () => 
     assert.equal(res.status, 403);
     assert.equal((await res.json()).error.codigo, 'ACCESO_DENEGADO');
   } finally {
-    e.close();
+    await e.close();
     rmSync(raiz, { recursive: true, force: true });
   }
 });
 
-test('POST /informe-cierre con período mal formado → 400 PERIODO_INVALIDO', async () => {
+test('POST /informe-cierre con período mal formado → 400 PERIODO_INVALIDO', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const res = await fetch(`${e.base}/api/calendarios/2026-07/informe-cierre`, { method: 'POST' });
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'PERIODO_INVALIDO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /informe-cierre de un período con calendario pero sin emitir → 404 INFORME_NO_EMITIDO', async () => {
+test('GET /informe-cierre de un período con calendario pero sin emitir → 404 INFORME_NO_EMITIDO', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const res = await fetch(`${e.base}/api/calendarios/${mesActualPeriodo()}/informe-cierre`);
     assert.equal(res.status, 404);
     assert.equal((await res.json()).error.codigo, 'INFORME_NO_EMITIDO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /informe-cierre sobre período cerrado → 200 con sello, resumen, detalle y pendientes', async () => {
+test('POST /informe-cierre sobre período cerrado → 200 con sello, resumen, detalle y pendientes', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     await cerrar(e);
@@ -114,11 +118,11 @@ test('POST /informe-cierre sobre período cerrado → 200 con sello, resumen, de
     // sin datos biométricos en la respuesta
     assert.ok(!/rawHex|template|huella/i.test(JSON.stringify(v)));
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /informe-cierre tras el POST → 200 con la copia guardada', async () => {
+test('GET /informe-cierre tras el POST → 200 con la copia guardada', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     await cerrar(e);
@@ -130,11 +134,11 @@ test('GET /informe-cierre tras el POST → 200 con la copia guardada', async () 
     assert.equal(v.obsoleto, false);
     assert.ok(v.sello.emitidoEn);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('cuadre resumen ↔ detalle: subtotalHoras de cada sección = horasTrabajadas de la fila del mismo legajo (SC-002)', async () => {
+test('cuadre resumen ↔ detalle: subtotalHoras de cada sección = horasTrabajadas de la fila del mismo legajo (SC-002)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     await cerrar(e);
@@ -145,7 +149,7 @@ test('cuadre resumen ↔ detalle: subtotalHoras de cada sección = horasTrabajad
       assert.equal(seccion.subtotalHoras, fila.horasTrabajadas, `legajo ${seccion.legajo}`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -161,7 +165,7 @@ const ruta = (base, tramo) =>
   `${base}/api/calendarios/${PER}/informe-cierre${tramo ? `?tramo=${tramo}` : ''}`;
 
 // caso 10 + 11
-test('021 QUINCENAL: POST y GET ?tramo=Mes sobre período cerrado → 200, sello.tramo="Mes", periodoId sin sufijo', async () => {
+test('021 QUINCENAL: POST y GET ?tramo=Mes sobre período cerrado → 200, sello.tramo="Mes", periodoId sin sufijo', { skip: omitirSinBase }, async () => {
   const e = await entorno({ envExtra: ENV_QUINCENAL });
   try {
     await cerrar(e);
@@ -184,12 +188,12 @@ test('021 QUINCENAL: POST y GET ?tramo=Mes sobre período cerrado → 200, sello
     assert.equal(g.periodoId, PER);
     assert.equal(g.obsoleto, false);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 13 — cerrar en QUINCENAL emite Q1, Q2 y Mes automáticamente
-test('021 QUINCENAL: al cerrar el período quedan disponibles Q1, Q2 y Mes', async () => {
+test('021 QUINCENAL: al cerrar el período quedan disponibles Q1, Q2 y Mes', { skip: omitirSinBase }, async () => {
   const e = await entorno({ envExtra: ENV_QUINCENAL });
   try {
     await cerrar(e);
@@ -199,12 +203,12 @@ test('021 QUINCENAL: al cerrar el período quedan disponibles Q1, Q2 y Mes', asy
       assert.equal((await res.json()).sello.tramo, tramo);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 12 + 18 — el mes unifica las quincenas y cuadra
-test('021 QUINCENAL: Mes = Q1 + Q2 por empleado y contador, y cuadra resumen↔detalle', async () => {
+test('021 QUINCENAL: Mes = Q1 + Q2 por empleado y contador, y cuadra resumen↔detalle', { skip: omitirSinBase }, async () => {
   const F_Q1 = fechaDelMes(2); // primera quincena
   const F_Q2 = fechaDelMes(17); // segunda quincena
   const e = await entorno({
@@ -249,12 +253,12 @@ test('021 QUINCENAL: Mes = Q1 + Q2 por empleado y contador, y cuadra resumen↔d
       assert.equal(seccion.subtotalHoras, fila.horasTrabajadas, `legajo ${seccion.legajo}`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 14 — rol lector no puede emitir el informe mensual
-test('021: POST ?tramo=Mes con rol lector → 403 ACCESO_DENEGADO', async () => {
+test('021: POST ?tramo=Mes con rol lector → 403 ACCESO_DENEGADO', { skip: omitirSinBase }, async () => {
   const raiz = mkdtempSync(join(tmpdir(), 'acl-informe-mes-'));
   const rolesPath = join(raiz, 'roles.json');
   writeFileSync(rolesPath, JSON.stringify({ rolPorDefecto: 'lector', mapeo: {} }), 'utf8');
@@ -264,25 +268,25 @@ test('021: POST ?tramo=Mes con rol lector → 403 ACCESO_DENEGADO', async () => 
     assert.equal(res.status, 403);
     assert.equal((await res.json()).error.codigo, 'ACCESO_DENEGADO');
   } finally {
-    e.close();
+    await e.close();
     rmSync(raiz, { recursive: true, force: true });
   }
 });
 
 // caso 15 — período abierto
-test('021: POST ?tramo=Mes sobre período abierto → 409 PERIODO_ABIERTO', async () => {
+test('021: POST ?tramo=Mes sobre período abierto → 409 PERIODO_ABIERTO', { skip: omitirSinBase }, async () => {
   const e = await entorno({ envExtra: ENV_QUINCENAL });
   try {
     const res = await fetch(ruta(e.base, 'Mes'), { method: 'POST' });
     assert.equal(res.status, 409);
     assert.equal((await res.json()).error.codigo, 'PERIODO_ABIERTO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 16 — valor de tramo no soportado
-test('021 QUINCENAL: ?tramo con valor fuera de {Q1,Q2,Mes} → 400 PERIODO_INVALIDO', async () => {
+test('021 QUINCENAL: ?tramo con valor fuera de {Q1,Q2,Mes} → 400 PERIODO_INVALIDO', { skip: omitirSinBase }, async () => {
   const e = await entorno({ envExtra: ENV_QUINCENAL });
   try {
     await cerrar(e);
@@ -290,12 +294,12 @@ test('021 QUINCENAL: ?tramo con valor fuera de {Q1,Q2,Mes} → 400 PERIODO_INVAL
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'PERIODO_INVALIDO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 17 — MENSUAL: ?tramo=Mes equivale a omitir el query
-test('021 MENSUAL: GET ?tramo=Mes devuelve lo mismo que GET sin tramo', async () => {
+test('021 MENSUAL: GET ?tramo=Mes devuelve lo mismo que GET sin tramo', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     await cerrar(e);
@@ -306,7 +310,7 @@ test('021 MENSUAL: GET ?tramo=Mes devuelve lo mismo que GET sin tramo', async ()
     ]);
     assert.deepEqual(conMes, sinTramo);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -324,7 +328,7 @@ const HOY_Q1_EN_CURSO = `${PER.slice(0, 4)}-${PER.slice(4, 6)}-10`; // día 10: 
 const ENV_ANTICIPADO = { ...ENV_QUINCENAL, PRESENTISMO_HOY: HOY_Q1_TERMINADA };
 
 // caso 19 + 20
-test('022 QUINCENAL: POST ?tramo=Q1 sobre período ABIERTO con Q1 terminada → 200 anticipado; GET lo devuelve', async () => {
+test('022 QUINCENAL: POST ?tramo=Q1 sobre período ABIERTO con Q1 terminada → 200 anticipado; GET lo devuelve', { skip: omitirSinBase }, async () => {
   const e = await entorno({ envExtra: ENV_ANTICIPADO });
   try {
     const post = await fetch(ruta(e.base, 'Q1'), {
@@ -351,12 +355,12 @@ test('022 QUINCENAL: POST ?tramo=Q1 sobre período ABIERTO con Q1 terminada → 
     assert.equal(g.sello.anticipado, true);
     assert.equal(g.obsoleto, false);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 26 — cuadre del informe anticipado de Q1 vs. "Resumen del Período"
-test('022 QUINCENAL: informe anticipado de Q1 cuadra con /resumen-periodo?periodo=<PER>-Q1', async () => {
+test('022 QUINCENAL: informe anticipado de Q1 cuadra con /resumen-periodo?periodo=<PER>-Q1', { skip: omitirSinBase }, async () => {
   const F_Q1 = fechaDelMes(2);
   const e = await entorno({
     envExtra: ENV_ANTICIPADO,
@@ -385,12 +389,12 @@ test('022 QUINCENAL: informe anticipado de Q1 cuadra con /resumen-periodo?period
       assert.equal(seccion.subtotalHoras, fila.horasTrabajadas, `legajo ${seccion.legajo}`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 26b — padrón completo y pendientes de los días 1–15 (SC-004 / SC-005)
-test('022 QUINCENAL: el informe anticipado cubre todo el padrón y señala los pendientes de Q1', async () => {
+test('022 QUINCENAL: el informe anticipado cubre todo el padrón y señala los pendientes de Q1', { skip: omitirSinBase }, async () => {
   const F_CORR = fechaDelMes(1); // siempre vencido (navegable)
   const F_INCOMPLETA = fechaDelMes(2);
   const e = await entorno({
@@ -437,12 +441,12 @@ test('022 QUINCENAL: el informe anticipado cubre todo el padrón y señala los p
       'el empleado sin categoría (legajo 9) figura como anomalía',
     );
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 21 — la primera quincena todavía no terminó
-test('022 QUINCENAL: POST ?tramo=Q1 con Q1 EN CURSO → 409 QUINCENA_EN_CURSO y no escribe nada', async () => {
+test('022 QUINCENAL: POST ?tramo=Q1 con Q1 EN CURSO → 409 QUINCENA_EN_CURSO y no escribe nada', { skip: omitirSinBase }, async () => {
   const e = await entorno({ envExtra: { ...ENV_QUINCENAL, PRESENTISMO_HOY: HOY_Q1_EN_CURSO } });
   try {
     const res = await fetch(ruta(e.base, 'Q1'), { method: 'POST' });
@@ -452,12 +456,12 @@ test('022 QUINCENAL: POST ?tramo=Q1 con Q1 EN CURSO → 409 QUINCENA_EN_CURSO y 
     assert.equal(get.status, 404);
     assert.equal((await get.json()).error.codigo, 'INFORME_NO_EMITIDO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 22 + 23 + 24 — fuera de la ventana anticipada
-test('022: ?tramo=Q2 / sin tramo sobre período abierto → 409 PERIODO_ABIERTO; MENSUAL ?tramo=Q1 → 400', async () => {
+test('022: ?tramo=Q2 / sin tramo sobre período abierto → 409 PERIODO_ABIERTO; MENSUAL ?tramo=Q1 → 400', { skip: omitirSinBase }, async () => {
   const q = await entorno({ envExtra: ENV_ANTICIPADO });
   try {
     const q2 = await fetch(ruta(q.base, 'Q2'), { method: 'POST' });
@@ -468,7 +472,7 @@ test('022: ?tramo=Q2 / sin tramo sobre período abierto → 409 PERIODO_ABIERTO;
     assert.equal(sin.status, 409);
     assert.equal((await sin.json()).error.codigo, 'PERIODO_ABIERTO');
   } finally {
-    q.close();
+    await q.close();
   }
 
   const m = await entorno({ envExtra: { PRESENTISMO_HOY: HOY_Q1_TERMINADA } }); // MENSUAL
@@ -477,12 +481,12 @@ test('022: ?tramo=Q2 / sin tramo sobre período abierto → 409 PERIODO_ABIERTO;
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'PERIODO_INVALIDO');
   } finally {
-    m.close();
+    await m.close();
   }
 });
 
 // caso 25 — rol lector no puede emitir el informe anticipado; sí puede leerlo
-test('022: POST ?tramo=Q1 anticipado con rol lector → 403 ACCESO_DENEGADO', async () => {
+test('022: POST ?tramo=Q1 anticipado con rol lector → 403 ACCESO_DENEGADO', { skip: omitirSinBase }, async () => {
   const raiz = mkdtempSync(join(tmpdir(), 'acl-informe-q1-'));
   const rolesPath = join(raiz, 'roles.json');
   writeFileSync(rolesPath, JSON.stringify({ rolPorDefecto: 'lector', mapeo: {} }), 'utf8');
@@ -492,12 +496,12 @@ test('022: POST ?tramo=Q1 anticipado con rol lector → 403 ACCESO_DENEGADO', as
     assert.equal(denegado.status, 403);
     assert.equal((await denegado.json()).error.codigo, 'ACCESO_DENEGADO');
   } finally {
-    e.close();
+    await e.close();
     rmSync(raiz, { recursive: true, force: true });
   }
 });
 
-test('022: GET ?tramo=Q1 de una copia anticipada ya emitida → 200 (lectura abierta)', async () => {
+test('022: GET ?tramo=Q1 de una copia anticipada ya emitida → 200 (lectura abierta)', { skip: omitirSinBase }, async () => {
   const e = await entorno({ envExtra: ENV_ANTICIPADO });
   try {
     const emit = await fetch(ruta(e.base, 'Q1'), { method: 'POST' });
@@ -506,12 +510,12 @@ test('022: GET ?tramo=Q1 de una copia anticipada ya emitida → 200 (lectura abi
     assert.equal(get.status, 200);
     assert.equal((await get.json()).sello.anticipado, true);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 28 + 30 + 30b — re-emisión; emitir no bloquea correcciones; re-emitir refleja el cambio
-test('022: re-emitir anticipado (idempotente sin cambios) y reflejar una corrección posterior', async () => {
+test('022: re-emitir anticipado (idempotente sin cambios) y reflejar una corrección posterior', { skip: omitirSinBase }, async () => {
   const F_CORR = fechaDelMes(1); // siempre vencido (navegable)
   const e = await entorno({
     envExtra: ENV_ANTICIPADO,
@@ -552,12 +556,12 @@ test('022: re-emitir anticipado (idempotente sin cambios) y reflejar una correcc
     const horasDespues = v3.resumen.filas.find((f) => f.legajo === 1).horasTrabajadas;
     assert.ok(horasDespues > horasAntes, `re-emitir refleja el cambio (${horasAntes} → ${horasDespues})`);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // caso 27 — al cerrar el mes, la copia anticipada de Q1 se reemplaza por la de cierre
-test('022 QUINCENAL: cerrar el período reemplaza la copia anticipada de Q1 (anticipado=false)', async () => {
+test('022 QUINCENAL: cerrar el período reemplaza la copia anticipada de Q1 (anticipado=false)', { skip: omitirSinBase }, async () => {
   const e = await entorno({ envExtra: ENV_ANTICIPADO });
   try {
     const anticipada = await fetch(ruta(e.base, 'Q1'), { method: 'POST' }).then((r) => r.json());
@@ -573,12 +577,12 @@ test('022 QUINCENAL: cerrar el período reemplaza la copia anticipada de Q1 (ant
       assert.equal(res.status, 200, `GET ?tramo=${tramo}`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // US3 — reabrir invalida el informe mensual; volver a cerrar lo regenera
-test('021 QUINCENAL: reabrir marca el informe mensual obsoleto; re-cerrar lo regenera', async () => {
+test('021 QUINCENAL: reabrir marca el informe mensual obsoleto; re-cerrar lo regenera', { skip: omitirSinBase }, async () => {
   const e = await entorno({ envExtra: ENV_QUINCENAL });
   try {
     await cerrar(e);
@@ -596,6 +600,6 @@ test('021 QUINCENAL: reabrir marca el informe mensual obsoleto; re-cerrar lo reg
     const fresco = await fetch(ruta(e.base, 'Mes')).then((r) => r.json());
     assert.equal(fresco.obsoleto, false);
   } finally {
-    e.close();
+    await e.close();
   }
 });

@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-24
 
-**Status**: Draft
+**Status**: Implemented (v2.0.0, 2026-12-01)
 
 **Input**: User description: "Issue #44 «repositorio Oracle»: mover TODO el almacenamiento del sistema a la base Oracle, en un esquema dedicado `db_empleados`, reemplazando los archivos JSON." Decisión de arquitectura ya tomada y asentada en la constitución v2.0.0 (Principio VI). Snapshot previo al cambio: tag `snapshot-pre-oracle-2026-11-24` y zip de `data/` y `config/`.
 

@@ -1,13 +1,15 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crearEntornoFichadasHoy, fechaDelMes, fechaDelMesSiguiente } from '../helpers/fichadas-hoy-entorno.js';
-import { createFileVacacionesRepository } from '../../src/presentismo/adapters/file-vacaciones-repository.js';
-import { createFilePresentismoRepository } from '../../src/presentismo/adapters/file-presentismo-repository.js';
 import { generarCalendario, periodoAnterior } from '../../src/presentismo/domain/calendario-mes.js';
 import { expandirDiasCorridos } from '../../src/presentismo/domain/vacaciones.js';
+import { omitirSinBase, cerrarBasePruebas, sembrarVacacionesLegajo } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // spec 015 — Integración: asignar (multi-período) → resumen de período →
 // revertir (T040-T043 lo completan) → incremento anual perezoso (T033-T037
@@ -19,9 +21,8 @@ function entorno(extra = {}) {
   return crearEntornoFichadasHoy({ padron: PADRON, clasificaciones: {}, incluirMesSiguiente: true, ...extra });
 }
 
-async function seedSaldo(repoDir, legajo, saldo) {
-  const repo = createFileVacacionesRepository({ repoDir });
-  await repo.guardarLegajo(legajo, { saldo, ultimoIncrementoAplicado: null, movimientos: [] });
+async function seedSaldo(_e, legajo, saldo) {
+  await sembrarVacacionesLegajo(legajo, { saldo, ultimoIncrementoAplicado: null, movimientos: [] });
 }
 
 async function post(base, path, body, method = 'POST') {
@@ -40,14 +41,14 @@ async function post(base, path, body, method = 'POST') {
 // su detalle a `fecha <= hoy`, así que solo fechas pasadas son observables
 // ahí — un rango que cruce hacia el futuro seguiría creando la Justificación-
 // espejo correctamente, pero no se vería reflejado en ese resumen todavía.
-test('asignar vacaciones que cruza de período: ambos períodos reflejan los días como No paga/ausencia', async () => {
+test('asignar vacaciones que cruza de período: ambos períodos reflejan los días como No paga/ausencia', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    const repoPresentismo = createFilePresentismoRepository({ repoDir: e.repoDir });
+    const repoPresentismo = e.persistencia.repo;
     const periodoAnt = periodoAnterior(e.periodo);
     await repoPresentismo.guardarCalendario(generarCalendario(periodoAnt, new Set([1, 2, 3, 4, 5])));
 
-    await seedSaldo(e.repoDir, 1, 20);
+    await seedSaldo(e, 1, 20);
     // 3 días antes del 1° del mes actual (fin del período anterior) + 3 días
     // del mes actual: todos <= hoy.
     const inicioMesActual = new Date(`${fechaDelMes(1)}T00:00:00Z`);
@@ -84,14 +85,14 @@ test('asignar vacaciones que cruza de período: ambos períodos reflejan los dí
       assert.equal(d.justificacion.tipoPago, 'No paga');
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // spec 015 (US3, T034) — incremento anual perezoso e idempotente: forzar una
 // fecha de incremento ya pasada y verificar que dos GET consecutivos no lo
 // duplican (quickstart.md Escenario 3.1/3.2).
-test('incremento automático anual: se aplica una sola vez ante consultas repetidas (idempotencia)', async () => {
+test('incremento automático anual: se aplica una sola vez ante consultas repetidas (idempotencia)', { skip: omitirSinBase }, async () => {
   const configDir = mkdtempSync(join(tmpdir(), 'vacaciones-config-'));
   const configPath = join(configDir, 'vacaciones.json');
   writeFileSync(
@@ -125,16 +126,16 @@ test('incremento automático anual: se aplica una sola vez ante consultas repeti
     const body2 = await r2.json();
     assert.deepEqual(body2, body1, 'una segunda consulta no duplica el incremento (idempotencia)');
   } finally {
-    e.close();
+    await e.close();
     rmSync(configDir, { recursive: true, force: true });
   }
 });
 
-test('asignar vacaciones sobre un período sin calendario generado no registra nada (todo o nada, FR-005)', async () => {
+test('asignar vacaciones sobre un período sin calendario generado no registra nada (todo o nada, FR-005)', { skip: omitirSinBase }, async () => {
   // Sin incluirMesSiguiente: cruzar a ese mes debe rechazar TODA la asignación.
   const e = await crearEntornoFichadasHoy({ padron: PADRON, clasificaciones: {}, incluirMesSiguiente: false });
   try {
-    await seedSaldo(e.repoDir, 1, 20);
+    await seedSaldo(e, 1, 20);
     const { status, body } = await post(e.base, '/api/vacaciones/asignaciones', {
       legajo: 1,
       fechaInicio: fechaDelMes(29),
@@ -144,11 +145,11 @@ test('asignar vacaciones sobre un período sin calendario generado no registra n
     assert.equal(status, 404);
     assert.equal(body.error.codigo, 'CALENDARIO_NO_GENERADO');
 
-    const repo = createFileVacacionesRepository({ repoDir: e.repoDir });
+    const repo = e.persistencia.vacacionesRepo;
     assert.deepEqual(await repo.listarAsignaciones(1), [], 'ningún registro parcial (todo o nada)');
     assert.equal((await repo.cargarLegajo(1)).saldo, 20, 'el saldo no se tocó');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -156,10 +157,10 @@ test('asignar vacaciones sobre un período sin calendario generado no registra n
 // revertir → el día deja de estar marcado → repetir el DELETE da 404 →
 // intentar revertir desde el genérico de 012 da 409 (quickstart.md
 // Escenario 4).
-test('ciclo completo: asignar → resumen → revertir → ya no aparece en el resumen → repetir DELETE da 404', async () => {
+test('ciclo completo: asignar → resumen → revertir → ya no aparece en el resumen → repetir DELETE da 404', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const fechaInicio = fechaDelMes(3);
     const { body: asignacion } = await post(e.base, '/api/vacaciones/asignaciones', {
       legajo: 1,
@@ -196,17 +197,17 @@ test('ciclo completo: asignar → resumen → revertir → ya no aparece en el r
     );
     assert.equal(status2, 404);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // spec 015 (FR-017, edge case del spec) — fichadas que llegan sobre un día
 // No Laborable marcado Vacaciones no descartan la marca en silencio: el día
 // se señala para revisión (mismo tratamiento que 004/012 para Laborable).
-test('fichadas sobre un día No Laborable marcado Vacaciones señalan revisión, no lo descartan (FR-017)', async () => {
+test('fichadas sobre un día No Laborable marcado Vacaciones señalan revisión, no lo descartan (FR-017)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 20);
+    await seedSaldo(e, 1, 20);
     const fechaInicio = fechaDelMes(1);
     const asignar = await post(e.base, '/api/vacaciones/asignaciones', {
       legajo: 1,
@@ -231,17 +232,17 @@ test('fichadas sobre un día No Laborable marcado Vacaciones señalan revisión,
     assert.equal(diaFinde.justificacion?.motivoId, 'vacaciones-anual', 'la marca de vacaciones no se descarta');
     assert.equal(diaFinde.requiereJustificacionRevision, true, 'se señala para revisión, sin descartar en silencio');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // spec 015, clarificación 2026-09-08 (bug de producción, legajo 9, 7-8/09):
 // fichadas sobre un día LABORABLE marcado Vacaciones NO deben sumar horas ni
 // contar como jornada trabajada en el resumen; solo se señalan para revisión.
-test('fichadas sobre un día Laborable marcado Vacaciones no suman horas ni presentismo (bug 7-8/09)', async () => {
+test('fichadas sobre un día Laborable marcado Vacaciones no suman horas ni presentismo (bug 7-8/09)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 20);
+    await seedSaldo(e, 1, 20);
     const fechaInicio = fechaDelMes(1);
     assert.equal((await post(e.base, '/api/vacaciones/asignaciones', {
       legajo: 1, fechaInicio, cantidadDias: 7, autor: 'rrhh',
@@ -274,14 +275,14 @@ test('fichadas sobre un día Laborable marcado Vacaciones no suman horas ni pres
     assert.equal(fila.completas, 0, 'el día de vacaciones con fichadas no cuenta como completa');
     assert.ok(fila.vacaciones >= 1, 'el día se cuenta en la columna propia vacaciones');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('DELETE /api/justificaciones sobre un día de una asignación TODAVÍA vigente rechaza con 409 (guardrail de origen)', async () => {
+test('DELETE /api/justificaciones sobre un día de una asignación TODAVÍA vigente rechaza con 409 (guardrail de origen)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    await seedSaldo(e.repoDir, 1, 10);
+    await seedSaldo(e, 1, 10);
     const fechaInicio = fechaDelMes(3);
     const { body: asignacion } = await post(e.base, '/api/vacaciones/asignaciones', {
       legajo: 1,
@@ -298,6 +299,6 @@ test('DELETE /api/justificaciones sobre un día de una asignación TODAVÍA vige
     const detalle = (await (await fetch(`${e.base}/api/resumen-periodo/1?periodo=${e.periodo}`)).json()).dias;
     assert.equal(detalle.find((d) => d.fecha === fechaInicio).justificacion, null);
   } finally {
-    e.close();
+    await e.close();
   }
 });

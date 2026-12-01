@@ -1,15 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createServer } from 'node:http';
-import { crearApp } from '../../src/web/server.js';
-import { rolesPermisivoPath } from './acl-entorno.js';
+import { parametrosDesdeVariables } from '../../src/config/parametros-servicio.js';
+import { prepararBase, levantarApp, configuracionDesdeEnvLegado, persistenciaPruebas } from './base-pruebas.js';
 
-// feature 014 — Entorno de pruebas de contrato/integración de la página de
-// Configuración: servidor web real (crearApp) sobre un `.env` y unos JSON de
-// config temporales (nunca los del repositorio real), para poder escribir en
-// ellos sin afectar `config/categorias.json`/`config/motivos-ausencia.json`
-// del proyecto. Sin Oracle ni reloj real.
+// feature 014 — Entorno de pruebas de contrato/integración de la página de Configuración: servidor
+// web real (crearApp) con una configuración conocida. Sin reloj real.
+// feature 044 (US6): la configuración vive en TM_CONFIGURACION de la base de pruebas
+// (tests/helpers/base-pruebas.js), que se vacía al crear cada entorno. `envContenido` sigue
+// aceptando un `.env` de los de antes: sus FICHADAS_* se cargan como documento `servicio`.
 
 export const CATEGORIAS_DEFAULT = {
   esquemaSemanal: ['lunes', 'martes', 'miercoles', 'jueves', 'viernes'],
@@ -34,49 +30,41 @@ export const MOTIVOS_DEFAULT = {
   ],
 };
 
+function variablesDe(envContenido) {
+  const variables = {};
+  for (const linea of envContenido.split(/\r?\n/)) {
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(linea);
+    if (m) variables[m[1]] = m[2].trim();
+  }
+  return variables;
+}
+
 export async function crearEntornoConfiguracion({
-  envContenido = '# .env de prueba\nFICHADAS_HOST=10.0.0.5\nFICHADAS_PORT=5005\n',
+  envContenido = 'FICHADAS_HOST=10.0.0.5\nFICHADAS_PORT=5005\n',
   categorias = CATEGORIAS_DEFAULT,
   motivos = MOTIVOS_DEFAULT,
   envExtra = {},
 } = {}) {
-  const raiz = mkdtempSync(join(tmpdir(), 'configuracion-'));
-  const rutaEnv = join(raiz, '.env');
-  const categoriasPath = join(raiz, 'categorias.json');
-  const motivosPath = join(raiz, 'motivos-ausencia.json');
-  writeFileSync(rutaEnv, envContenido, 'utf8');
-  writeFileSync(categoriasPath, JSON.stringify(categorias, null, 2), 'utf8');
-  writeFileSync(motivosPath, JSON.stringify(motivos, null, 2), 'utf8');
-
-  const env = {
-    CONFIGURACION_ENV_PATH: rutaEnv,
-    PRESENTISMO_CATEGORIAS_CONFIG: categoriasPath,
-    PRESENTISMO_MOTIVOS_AUSENCIA_CONFIG: motivosPath,
-    PRESENTISMO_REPO_DIR: join(raiz, 'repo'),
-    PRESENTISMO_LOG_DIR: join(raiz, 'logs'),
-    // feature 016 — permisivo por defecto (ver tests/helpers/acl-entorno.js);
-    // esta página ahora requiere rol configurador (FR-007) para operar.
-    ACL_ROLES_CONFIG: rolesPermisivoPath(),
-    ...envExtra,
-  };
-  const app = crearApp({ env });
-  const server = createServer((req, res) =>
-    app(req, res).catch((e) => {
-      if (!res.headersSent) res.writeHead(500);
-      res.end(String(e));
-    }),
-  );
-  await new Promise((r) => server.listen(0, r));
-  const base = `http://localhost:${server.address().port}`;
+  const variables = variablesDe(envContenido);
+  const servicio = Object.keys(variables).some((k) => k.startsWith('FICHADAS_') || k === 'PRESENTISMO_RESUMEN_PERIODO')
+    ? parametrosDesdeVariables(variables)
+    : null;
+  await prepararBase({
+    configuracion: {
+      categorias,
+      'motivos-ausencia': motivos,
+      ...(servicio ? { servicio } : {}),
+      ...configuracionDesdeEnvLegado(envExtra),
+    },
+  });
+  const app = await levantarApp(envExtra);
 
   return {
-    base,
-    rutaEnv,
-    categoriasPath,
-    motivosPath,
-    close() {
-      server.close();
-      rmSync(raiz, { recursive: true, force: true });
+    base: app.base,
+    /** Documento de configuración tal como quedó en la base (para verificar lo persistido). */
+    async leerDocumento(clave) {
+      return (await persistenciaPruebas().crearConfigStore().obtener(clave)).valor;
     },
+    close: () => app.cerrar(),
   };
 }

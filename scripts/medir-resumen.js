@@ -1,6 +1,7 @@
-// Mide GET /api/resumen-periodo (la pantalla más pesada) con N legajos (500 por defecto) en modo
-// archivo vs modo Oracle, con la MISMA carga de datos. Feature 044, T103: sirve para medir antes y
-// después de optimizar el patrón N+1 del cálculo. Tooling, no es parte del dominio.
+// Mide GET /api/resumen-periodo (la pantalla más pesada) con N legajos (500 por defecto) sobre la base.
+// Feature 044, T103: sirve para medir antes y después de optimizar el patrón N+1 del cálculo. Tooling,
+// no es parte del dominio. Usa la configuración que haya en TM_CONFIGURACION (categorías ADMIN/PROD).
+// (Hasta la US6 comparaba también el modo archivo, ya retirado: archivo 10,5 s · Oracle 8,1 s.)
 //
 // SEGURIDAD: siembra y luego BORRA el padrón, las fichadas y el estado del mes en curso en la base.
 // Por eso exige DB_EMPLEADOS_PRUEBAS=1 y se niega a correr si la base ya tiene ese período.
@@ -20,27 +21,20 @@ const { crearPersistencia } = await import(`${R}src/db/fabrica-persistencia.js`)
 const { crearPool } = await import(`${R}src/db/pool.js`);
 const { readDbEmpleadosConfig } = await import(`${R}src/db/config-empleados.js`);
 const { generarCalendario, mesActualPeriodo } = await import(`${R}src/presentismo/domain/calendario-mes.js`);
-const { rolesPermisivoPath } = await import(`${R}tests/helpers/acl-entorno.js`);
 
 const PERIODO = mesActualPeriodo();
 const N = Number(process.env.N_LEGAJOS ?? 500);
 const HOY = `${PERIODO.slice(0, 4)}-${PERIODO.slice(4)}-24`;
-const dirArchivo = mkdtempSync(join(tmpdir(), 'bench-archivo-'));
 const logDir = mkdtempSync(join(tmpdir(), 'bench-log-'));
 
-const envBase = (modo, extra = {}) => ({
+const envBase = (extra = {}) => ({
   ...process.env,
-  PRESENTISMO_PERSISTENCIA: modo,
-  PRESENTISMO_REPO_DIR: dirArchivo,
   PRESENTISMO_LOG_DIR: logDir,
-  PRESENTISMO_CATEGORIAS_CONFIG: './config/categorias.json',
-  ACL_ROLES_CONFIG: rolesPermisivoPath(),
   PRESENTISMO_HOY: HOY,
-  PRESENTISMO_RESUMEN_PERIODO: 'MENSUAL',
   ...extra,
 });
 
-// --- carga de datos idéntica en ambos modos --------------------------------------------------
+// --- carga de datos --------------------------------------------------------------------------
 async function sembrar(persistencia) {
   await persistencia.repo.guardarCalendario(generarCalendario(PERIODO, new Set([1, 2, 3, 4, 5])));
   await persistencia.padron.guardarSnapshot({
@@ -67,7 +61,7 @@ async function sembrar(persistencia) {
 }
 
 async function medir(modo) {
-  const app = crearApp({ env: envBase(modo) });
+  const app = crearApp({ env: envBase() });
   const srv = createServer((req, res) => app(req, res).catch((e) => { res.writeHead(500); res.end(String(e)); }));
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${srv.address().port}`;
@@ -99,8 +93,8 @@ try {
   if (previo > 0) throw new Error(`la base ya tiene el período ${PERIODO}: no se mide para no borrar datos reales`);
 
   const resultados = [];
-  for (const modo of ['archivo', 'oracle']) {
-    const env = envBase(modo);
+  for (const modo of ['oracle']) {
+    const env = envBase();
     const p = crearPersistencia({ env });
     const t0 = performance.now();
     const n = await sembrar(p);
@@ -113,6 +107,5 @@ try {
 } finally {
   await limpiarOracle();
   await pool.cerrar();
-  rmSync(dirArchivo, { recursive: true, force: true });
   rmSync(logDir, { recursive: true, force: true });
 }

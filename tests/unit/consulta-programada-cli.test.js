@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { parseCliArgs, InvalidArgsError, createRosterProvider } from '../../src/cli/consulta-programada.js';
 import { ConfiguracionPadronInvalidaError } from '../../src/db/oracle-roster-config.js';
 
-// Los tests pasan `env` explícito (normalmente `{}`) para ser herméticos: la
-// resolución CLI > FICHADAS_* > default no debe depender del entorno real.
+// Los tests pasan `env` explícito (normalmente `{}`) para ser herméticos.
+// feature 044 (US4/US6): los parámetros editables salen del documento `servicio` de la base
+// (`servicioBase`) con precedencia argumento CLI > base > default; las FICHADAS_* de esos
+// parámetros ya no se leen (solo generan un aviso si difieren).
 
-test('parseCliArgs: exige host (ni --host ni FICHADAS_HOST)', () => {
+test('parseCliArgs: exige host (ni --host ni en la configuración de la base)', () => {
   assert.throws(() => parseCliArgs([], {}), InvalidArgsError);
+  assert.throws(() => parseCliArgs([], {}, { servicioBase: { port: 5005 } }), /página Configuración/);
 });
 
 test('parseCliArgs: aplica los defaults de FR-002 y del adapter placeholder del padrón', () => {
@@ -15,7 +18,6 @@ test('parseCliArgs: aplica los defaults de FR-002 y del adapter placeholder del 
   assert.equal(options.host, '192.168.1.82');
   assert.equal(options.port, 5005);
   assert.equal(options.padron, 'archivo');
-  assert.equal(options.rosterConfigPath, './config/active-employees.json');
   assert.equal(options.logDir, './logs');
   assert.equal(options.timeoutMs, 5000);
   assert.equal(options.tickIntervalMs, 5 * 60 * 1000);
@@ -48,69 +50,62 @@ test('parseCliArgs: rechaza --port no numérico', () => {
   assert.throws(() => parseCliArgs(['--host', '192.168.1.82', '--port', 'abc'], {}), InvalidArgsError);
 });
 
-// ---- Configuración por variables de entorno FICHADAS_* (spec 002) ----
+// ---- Parámetros desde la base (documento `servicio`, feature 044) ----
 
-test('parseCliArgs: toma host y parámetros desde FICHADAS_* cuando no se pasan por CLI', () => {
-  const env = {
-    FICHADAS_HOST: '10.0.0.5',
-    FICHADAS_PORT: '6000',
-    FICHADAS_TIMEOUT_MS: '8000',
-    FICHADAS_TICK_INTERVAL_MS: '120000',
-    FICHADAS_STATUS_INTERVAL_MS: '30000',
-    FICHADAS_ENTRADA_HORA: '06:30',
-    FICHADAS_ENTRADA_DURACION: '10',
-    FICHADAS_LOG_DIR: './otros-logs',
-    FICHADAS_ROSTER_CONFIG: './config/otro.json',
+test('parseCliArgs: toma host y parámetros del documento servicio de la base cuando no se pasan por CLI', () => {
+  const servicioBase = {
+    host: '10.0.0.5',
+    port: 6000,
+    timeoutMs: 8000,
+    tickIntervalMs: 120000,
+    statusIntervalMs: 30000,
+    entradaHora: '06:30',
+    entradaDuracion: 10,
   };
-  const options = parseCliArgs([], env);
+  const options = parseCliArgs([], { FICHADAS_LOG_DIR: './otros-logs' }, { servicioBase });
   assert.equal(options.host, '10.0.0.5');
   assert.equal(options.port, 6000);
   assert.equal(options.timeoutMs, 8000);
   assert.equal(options.tickIntervalMs, 120000);
   assert.equal(options.statusIntervalMs, 30000);
-  assert.equal(options.logDir, './otros-logs');
-  assert.equal(options.rosterConfigPath, './config/otro.json');
+  assert.equal(options.logDir, './otros-logs', 'el directorio de logs sigue en el entorno (arranque)');
   assert.deepEqual(options.checkpoints, {
     entrada: { horaEsperada: '06:30', duracionMinutos: 10 },
   });
 });
 
-test('parseCliArgs: el argumento CLI tiene precedencia sobre FICHADAS_*', () => {
-  const env = { FICHADAS_HOST: '10.0.0.5', FICHADAS_PORT: '6000', FICHADAS_ENTRADA_HORA: '06:30' };
-  const options = parseCliArgs(['--host', '192.168.1.82', '--port', '7000', '--entrada-hora', '09:00'], env);
+test('parseCliArgs: el argumento CLI tiene precedencia sobre la base', () => {
+  const servicioBase = { host: '10.0.0.5', port: 6000, entradaHora: '06:30' };
+  const options = parseCliArgs(['--host', '192.168.1.82', '--port', '7000', '--entrada-hora', '09:00'], {}, { servicioBase });
   assert.equal(options.host, '192.168.1.82', 'la IP del CLI gana');
   assert.equal(options.port, 7000, 'el puerto del CLI gana');
   assert.equal(options.checkpoints.entrada.horaEsperada, '09:00', 'la hora del CLI gana');
 });
 
-test('parseCliArgs: FICHADAS_HOST satisface el requerido sin --host', () => {
-  const options = parseCliArgs([], { FICHADAS_HOST: '10.0.0.9' });
-  assert.equal(options.host, '10.0.0.9');
+test('parseCliArgs: las FICHADAS_* del entorno ya no se usan; si difieren, avisan', () => {
+  const options = parseCliArgs([], { FICHADAS_HOST: '10.9.9.9', FICHADAS_PORT: '6000' }, { servicioBase: { host: '10.0.0.5' } });
+  assert.equal(options.host, '10.0.0.5', 'rige la base, no el .env viejo');
+  assert.equal(options.port, 5005, 'FICHADAS_PORT no se lee: default');
+  assert.equal(options.avisos.length, 2);
+  assert.ok(options.avisos.every((a) => /ya no se usa/.test(a)));
+  assert.throws(() => parseCliArgs([], { FICHADAS_HOST: '10.0.0.9' }), InvalidArgsError, 'FICHADAS_HOST ya no satisface el requerido');
 });
 
-test('parseCliArgs: una variable FICHADAS_* vacía cae al default (no cuenta como provista)', () => {
-  const options = parseCliArgs(['--host', '1.2.3.4'], { FICHADAS_PORT: '' });
+test('parseCliArgs: un campo vacío o nulo en la base cae al default', () => {
+  const options = parseCliArgs(['--host', '1.2.3.4'], {}, { servicioBase: { port: null, entradaHora: '' } });
   assert.equal(options.port, 5005);
+  assert.equal(options.checkpoints.entrada.horaEsperada, '07:00');
 });
 
-test('parseCliArgs: rechaza FICHADAS_TICK_INTERVAL_MS no numérico', () => {
-  assert.throws(
-    () => parseCliArgs(['--host', '1.2.3.4'], { FICHADAS_TICK_INTERVAL_MS: 'xx' }),
-    InvalidArgsError
-  );
+test('parseCliArgs: valida los valores de la base (no numérico, puerto <= 0)', () => {
+  assert.throws(() => parseCliArgs(['--host', '1.2.3.4'], {}, { servicioBase: { tickIntervalMs: 'xx' } }), InvalidArgsError);
+  assert.throws(() => parseCliArgs(['--host', '1.2.3.4'], {}, { servicioBase: { port: 0 } }), InvalidArgsError);
 });
 
-test('parseCliArgs: rechaza FICHADAS_PORT <= 0', () => {
-  assert.throws(
-    () => parseCliArgs(['--host', '1.2.3.4'], { FICHADAS_PORT: '0' }),
-    InvalidArgsError
-  );
-});
-
-test('parseCliArgs: FICHADAS_FULL_HANDSHAKE=true activa el handshake completo', () => {
-  assert.equal(parseCliArgs(['--host', '1.2.3.4'], { FICHADAS_FULL_HANDSHAKE: 'true' }).fullHandshake, true);
-  assert.equal(parseCliArgs(['--host', '1.2.3.4'], { FICHADAS_FULL_HANDSHAKE: '1' }).fullHandshake, true);
-  assert.equal(parseCliArgs(['--host', '1.2.3.4'], { FICHADAS_FULL_HANDSHAKE: 'false' }).fullHandshake, false);
+test('parseCliArgs: fullHandshake sale de la base o de --full-handshake', () => {
+  assert.equal(parseCliArgs(['--host', '1.2.3.4'], {}, { servicioBase: { fullHandshake: true } }).fullHandshake, true);
+  assert.equal(parseCliArgs(['--host', '1.2.3.4', '--full-handshake'], {}).fullHandshake, true);
+  assert.equal(parseCliArgs(['--host', '1.2.3.4'], { FICHADAS_FULL_HANDSHAKE: 'true' }).fullHandshake, false, 'la variable ya no se lee');
   assert.equal(parseCliArgs(['--host', '1.2.3.4'], {}).fullHandshake, false);
 });
 
@@ -136,10 +131,11 @@ test('parseCliArgs: rechaza un padron desconocido (CLI o env)', () => {
   assert.throws(() => parseCliArgs(['--host', '1.2.3.4'], { FICHADAS_PADRON: 'mysql' }), InvalidArgsError);
 });
 
-test('createRosterProvider: modo archivo devuelve el adapter local (FR-013)', () => {
+test('createRosterProvider: modo archivo usa el padrón del período guardado en la base (FR-013)', () => {
   const options = parseCliArgs(['--host', '192.168.1.82', '--padron', 'archivo'], {});
-  const provider = createRosterProvider(options, { env: {} });
-  assert.equal(typeof provider.getActiveEmployees, 'function');
+  const padronDeLaBase = { async getActiveEmployees() { return []; } };
+  assert.equal(createRosterProvider(options, { env: {}, activeEmployeesProvider: padronDeLaBase }), padronDeLaBase);
+  assert.throws(() => createRosterProvider(options, { env: {} }), /requiere el padrón de la base/);
 });
 
 test('createRosterProvider: modo oracle con env incompleto → fail-fast sin exponer la password (FR-005)', () => {

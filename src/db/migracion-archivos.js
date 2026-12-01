@@ -3,8 +3,7 @@ import { join, sep } from 'node:path';
 import { llamarPackage } from './llamar-package.js';
 import { BaseNoDisponibleError, TokenRequeridoError, ConflictoConcurrenciaError } from './errores.js';
 import { parsearDocumento } from '../config/config-store-comun.js';
-import { leerParametrosEditables } from '../config/env-file.js';
-import { NOMBRES_CAMPOS_SERVICIO, variableLegadaDe } from '../config/parametros-servicio.js';
+import { parametrosDesdeVariables } from '../config/parametros-servicio.js';
 
 // feature 044 (US2, research.md R12) — Migración ÚNICA de los archivos JSON a DB_EMPLEADOS.
 // Es el único módulo que lee el formato de archivos legado (además de los adaptadores de archivo,
@@ -44,11 +43,22 @@ const ES_RESPALDO = /\.bak(-|\.|$)|\.tmp(-|$)/;
 
 // --- Lectura ---------------------------------------------------------------------------------
 
+// Variables `CLAVE=valor` de un `.env` (última aparición gana, como Node con --env-file). Sin
+// comillas ni expansión: es el formato que escribía la página Configuración antes de la 044.
+function leerVariablesEnv(ruta) {
+  const variables = {};
+  for (const linea of readFileSync(ruta, 'utf8').split(/\r?\n/)) {
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(linea);
+    if (m) variables[m[1]] = m[2].trim();
+  }
+  return variables;
+}
+
 function leerJson(ruta) {
   return JSON.parse(readFileSync(ruta, 'utf8'));
 }
 
-/** Ruta de la carpeta de un período en el layout de archivos (antes en periodo-storage.js). */
+/** Ruta de la carpeta de un período en el layout de archivos legado (`<data>/P<AAAAMM>`). */
 export function rutaCarpetaPeriodoLegada(dataDir, periodo) {
   return join(dataDir, `P${periodo}`);
 }
@@ -132,8 +142,7 @@ export function leerOrigen({ dataDir, configDir, envFile = null }) {
     }
   }
   if (envFile && existsSync(envFile)) {
-    const env = leerParametrosEditables(envFile);
-    configuracion.servicio = Object.fromEntries(NOMBRES_CAMPOS_SERVICIO.map((c) => [c, env[variableLegadaDe(c)]]));
+    configuracion.servicio = parametrosDesdeVariables(leerVariablesEnv(envFile));
   }
 
   return { periodos, vacaciones, configuracion, errores, ignorados, origen: { dataDir, configDir, envFile } };

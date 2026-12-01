@@ -9,8 +9,7 @@ import { crearPersistencia } from '../../src/db/fabrica-persistencia.js';
 import { crearPool } from '../../src/db/pool.js';
 import { readDbEmpleadosConfig } from '../../src/db/config-empleados.js';
 import { Clasificacion, generarCalendario, mesActualPeriodo } from '../../src/presentismo/domain/calendario-mes.js';
-import { rolesPermisivoPath } from '../helpers/acl-entorno.js';
-import { sembrarConfiguracionOracle } from '../helpers/configuracion-oracle.js';
+import { prepararBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
 
 // feature 044 (US3, T057) — La WEB COMPLETA en modo Oracle contra una base REAL: períodos, padrón,
 // justificaciones, cierre con informe, vacaciones, escritores simultáneos (sin actualizaciones
@@ -35,17 +34,12 @@ let base;
 let persistencia;
 let pool;
 let creoPadronActual = false;
-let restaurarConfiguracion = null;
 const logDir = hayBase ? mkdtempSync(join(tmpdir(), 'web-oracle-log-')) : null;
 
 function envWeb(extra = {}) {
   return {
     ...process.env,
-    PRESENTISMO_PERSISTENCIA: 'oracle',
-    PRESENTISMO_REPO_DIR: join(tmpdir(), 'web-oracle-no-se-usa'),
     PRESENTISMO_LOG_DIR: logDir,
-    PRESENTISMO_CATEGORIAS_CONFIG: './config/categorias.json',
-    ACL_ROLES_CONFIG: rolesPermisivoPath(),
     ...extra,
   };
 }
@@ -74,9 +68,8 @@ before(async () => {
   if (!hayBase) return;
   pool = crearPool({ config: readDbEmpleadosConfig(process.env) });
   persistencia = crearPersistencia({ env: envWeb() });
-  // US4: en modo oracle la configuración (categorías, motivos, vacaciones, roles) sale de la base.
-  restaurarConfiguracion = await sembrarConfiguracionOracle(pool);
-  await limpiar();
+  // US6: base de pruebas vacía + configuración de prueba (categorías, motivos, vacaciones, roles permisivos).
+  await prepararBase();
   await persistencia.repo.guardarCalendario(generarCalendario(P1, ESQUEMA));
   // El padrón del MES EN CURSO es el que usan el provider de categorías y la frontera de generación.
   if (!(await persistencia.padron.existeSnapshot(MES_ACTUAL))) {
@@ -98,9 +91,9 @@ after(async () => {
   server?.close();
   await appPrincipal?.cerrar(); // la app tiene su propio pool de Oracle: sin cerrarlo el proceso no termina
   await limpiar();
-  await restaurarConfiguracion?.();
   await persistencia.cerrar();
   await pool.cerrar();
+  await cerrarBasePruebas();
   rmSync(logDir, { recursive: true, force: true });
 });
 

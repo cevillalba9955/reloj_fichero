@@ -1,20 +1,17 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createFilePresentismoRepository } from '../../src/presentismo/adapters/file-presentismo-repository.js';
 import { createCalcularPresentismoService } from '../../src/presentismo/service/calcular-presentismo-service.js';
 import { parseCategoriasConfig } from '../../src/presentismo/config/categorias-config.js';
-import { loadMotivosAusenciaConfig } from '../../src/presentismo/config/motivos-ausencia-config.js';
-import { registrarFichadas } from '../../src/presentismo/adapters/file-fichadas-archive.js';
-import { createArchiveFichadasProvider } from '../../src/presentismo/adapters/archive-fichadas-provider.js';
+import { parseMotivosAusenciaConfig } from '../../src/presentismo/config/motivos-ausencia-config.js';
+import { omitirSinBase, prepararBase, cerrarBasePruebas, configuracionDePrueba, sembrarFichadas, persistenciaPruebas } from '../helpers/base-pruebas.js';
 
-// 013-reestructurar-data-periodos (US3, quickstart.md Escenario 3 +
-// verificación transversal SC-004): un período cerrado bloquea toda escritura
-// (reclasificar, corrección, pausa, retiro anticipado, justificación,
-// incorporar fichadas) sin alterar sus datos; la consulta sigue funcionando
-// igual; reabrir restaura el comportamiento anterior.
+// 013-reestructurar-data-periodos (US3, quickstart.md Escenario 3 + verificación transversal
+// SC-004): un período cerrado bloquea toda escritura (reclasificar, corrección, pausa, retiro
+// anticipado, justificación, incorporar fichadas) sin alterar sus datos; la consulta sigue
+// funcionando igual; reabrir restaura el comportamiento anterior.
+// feature 044 (US6): sobre la base de pruebas; sin base se saltea.
+
+after(cerrarBasePruebas);
 
 function config() {
   return parseCategoriasConfig({
@@ -35,7 +32,7 @@ function config() {
 }
 
 function motivosConfig() {
-  return loadMotivosAusenciaConfig('./config/motivos-ausencia.json');
+  return parseMotivosAusenciaConfig(configuracionDePrueba()['motivos-ausencia']);
 }
 
 // Stub mínimo de EmployeeCategoryProvider: legajo 1 siempre está en 'ADMIN'
@@ -44,23 +41,22 @@ function categoryProviderDeTest() {
   return { async obtenerCategoria(legajo) { return { legajo, codigoCategoria: 'ADMIN' }; } };
 }
 
-function crearServicio(repoDir) {
-  const repo = createFilePresentismoRepository({ repoDir });
-  const fichadasProvider = createArchiveFichadasProvider({ repoDir });
+// Base vacía y servicio sobre la persistencia de pruebas.
+async function crearServicio() {
+  const p = await prepararBase();
   const svc = createCalcularPresentismoService({
-    repo,
+    repo: p.repo,
     categoriasConfig: config(),
-    fichadasProvider,
+    fichadasProvider: p.fichadasProvider,
     categoryProvider: categoryProviderDeTest(),
     motivosAusenciaConfig: motivosConfig(),
   });
-  return { repo, svc, fichadasProvider };
+  return { repo: p.repo, svc, fichadasProvider: p.fichadasProvider };
 }
 
-test('[US3] cerrar bloquea reclasificar, corrección, pausa, retiro anticipado y justificación; reabrir los vuelve a habilitar', async () => {
-  const repoDir = mkdtempSync(join(tmpdir(), 'periodo-cerrado-'));
-  try {
-    const { repo, svc } = crearServicio(repoDir);
+test('[US3] cerrar bloquea reclasificar, corrección, pausa, retiro anticipado y justificación; reabrir los vuelve a habilitar', { skip: omitirSinBase }, async () => {
+  {
+    const { repo, svc } = await crearServicio();
     await svc.generarCalendario('202607');
 
     const cal = await svc.cerrarPeriodo('202607', 'rrhh.mgomez');
@@ -101,15 +97,12 @@ test('[US3] cerrar bloquea reclasificar, corrección, pausa, retiro anticipado y
     await svc.reclasificarDia('202607', '2026-07-06', 'Feriado', 'x');
     const calFinal = await repo.cargarCalendario('202607');
     assert.equal(calFinal.dias.find((d) => d.fecha === '2026-07-06').clasificacion, 'Feriado');
-  } finally {
-    rmSync(repoDir, { recursive: true, force: true });
   }
 });
 
-test('[US3] incorporar fichadas a un período cerrado se rechaza (FR-006)', async () => {
-  const repoDir = mkdtempSync(join(tmpdir(), 'periodo-cerrado-'));
-  try {
-    const { svc } = crearServicio(repoDir);
+test('[US3] incorporar fichadas a un período cerrado se rechaza (FR-006)', { skip: omitirSinBase }, async () => {
+  {
+    const { svc } = await crearServicio();
     await svc.generarCalendario('202607');
     await svc.cerrarPeriodo('202607', 'x');
 
@@ -117,24 +110,16 @@ test('[US3] incorporar fichadas a un período cerrado se rechaza (FR-006)', asyn
     // servicio: la guarda vive en el propio punto de entrada (research.md §4).
     // Acá simulamos ese chequeo tal como lo hace cmdImportarFichadas.
     const { exigirPeriodoAbierto } = await import('../../src/presentismo/domain/calendario-mes.js');
-    const repo = createFilePresentismoRepository({ repoDir });
-    const cal = await repo.cargarCalendario('202607');
+    const cal = await persistenciaPruebas().repo.cargarCalendario('202607');
     assert.throws(() => exigirPeriodoAbierto(cal), /cerrado/);
-  } finally {
-    rmSync(repoDir, { recursive: true, force: true });
   }
 });
 
-test('[US3] cerrar y reabrir un período no altera ningún resultado de cálculo ya existente (SC-004)', async () => {
-  const repoDir = mkdtempSync(join(tmpdir(), 'periodo-cerrado-'));
-  try {
-    const { svc } = crearServicio(repoDir);
+test('[US3] cerrar y reabrir un período no altera ningún resultado de cálculo ya existente (SC-004)', { skip: omitirSinBase }, async () => {
+  {
+    const { svc } = await crearServicio();
     await svc.generarCalendario('202607');
-    registrarFichadas({
-      repoDir,
-      periodo: '202607',
-      fichadas: [{ legajo: 1, fecha: '2026-07-06', hora: '07:00:00', metodo: 'huella', rawHex: 'AA11' }],
-    });
+    await sembrarFichadas('202607', [{ legajo: 1, fecha: '2026-07-06', hora: '07:00:00', metodo: 'huella', rawHex: 'AA11' }]);
 
     const antes = await svc.calcularEmpleado(1, '202607');
     await svc.cerrarPeriodo('202607', 'x');
@@ -144,7 +129,5 @@ test('[US3] cerrar y reabrir un período no altera ningún resultado de cálculo
 
     assert.deepEqual(antes, durante);
     assert.deepEqual(antes, despues);
-  } finally {
-    rmSync(repoDir, { recursive: true, force: true });
   }
 });

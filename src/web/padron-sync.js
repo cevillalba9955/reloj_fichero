@@ -2,7 +2,6 @@ import { readOracleRosterConfig } from '../db/oracle-roster-config.js';
 import { createOracleRosterRepository } from '../db/oracle-roster-repository.js';
 import { createOracleEmployeeCategoryProvider } from '../presentismo/adapters/oracle-employee-category-provider.js';
 import { mesActualPeriodo } from '../presentismo/domain/calendario-mes.js';
-import { crearPadronArchivo } from '../db/fabrica-persistencia.js';
 
 // fix vacaciones — sincroniza el padrón desde Oracle/RRHH (solo lectura, Principio II) y lo persiste
 // como snapshot del período EN CURSO, mismo criterio que `sincronizar-padron` del CLI
@@ -11,17 +10,16 @@ import { crearPadronArchivo } from '../db/fabrica-persistencia.js';
 // período nuevo (calendario-handlers.js, best-effort) como desde el botón manual de "Sincronizar
 // padrón" (página Configuración).
 //
-// feature 044: el snapshot se guarda con `padron.guardarSnapshot` (archivo u Oracle `db_empleados`,
-// según `PRESENTISMO_PERSISTENCIA`); el padrón de RRHH sigue siendo otra fuente, de solo lectura y con
-// otras credenciales. Sin `padron` inyectado, usa el de archivo sobre `repoDir` (compatibilidad).
+// feature 044: el snapshot se guarda con `padron.guardarSnapshot` (TM_PADRON* de `db_empleados`); el
+// padrón de RRHH sigue siendo otra fuente, de solo lectura y con otras credenciales.
 export function crearSincronizadorPadron({
-  repoDir,
-  padron = null,
+  padron,
   env = process.env,
   connectionFactory,
   now = () => new Date(),
 }) {
-  const destino = padron ?? crearPadronArchivo({ repoDir, now });
+  if (!padron) throw new Error('crearSincronizadorPadron: falta el padrón de destino');
+  const destino = padron;
   return async function sincronizarPadronOracle() {
     const oracleConfig = readOracleRosterConfig(env);
     const repository = createOracleRosterRepository(
