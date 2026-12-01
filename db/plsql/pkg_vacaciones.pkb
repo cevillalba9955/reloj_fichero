@@ -174,10 +174,15 @@ CREATE OR REPLACE PACKAGE BODY PKG_VACACIONES AS
 
   PROCEDURE listar_asignaciones (p_legajo IN NUMBER, p_resultado OUT CLOB) IS
   BEGIN
-    SELECT NVL(JSON_ARRAYAGG(a.datos FORMAT JSON ORDER BY a.creada_en, a.id RETURNING CLOB), TO_CLOB('[]'))
+    SELECT JSON_ARRAYAGG(a.datos FORMAT JSON ORDER BY a.creada_en, a.id RETURNING CLOB)
       INTO p_resultado
       FROM tm_vacaciones_asignaciones a
      WHERE p_legajo IS NULL OR a.legajo = p_legajo;
+    -- Sin filas, JSON_ARRAYAGG da NULL. No se usa NVL(…, TO_CLOB('[]')): en Oracle 23ai mezclar el LOB
+    -- de valor del RETURNING CLOB con un CLOB temporal da ORA-65513 al compilar.
+    IF p_resultado IS NULL THEN
+      p_resultado := TO_CLOB('[]');
+    END IF;
   END listar_asignaciones;
 
   PROCEDURE revertir_asignacion (p_id IN VARCHAR2, p_reversion IN CLOB, p_resultado OUT CLOB) IS

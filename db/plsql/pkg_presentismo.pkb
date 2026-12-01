@@ -154,9 +154,14 @@ CREATE OR REPLACE PACKAGE BODY PKG_PRESENTISMO AS
 
   PROCEDURE listar_periodos (p_resultado OUT CLOB) IS
   BEGIN
-    SELECT NVL(JSON_ARRAYAGG(p.periodo ORDER BY p.periodo RETURNING CLOB), TO_CLOB('[]'))
+    SELECT JSON_ARRAYAGG(p.periodo ORDER BY p.periodo RETURNING CLOB)
       INTO p_resultado
       FROM tm_periodos p;
+    -- Sin filas, JSON_ARRAYAGG da NULL. No se usa NVL(…, TO_CLOB('[]')): en Oracle 23ai mezclar el LOB
+    -- de valor del RETURNING CLOB con un CLOB temporal da ORA-65513 al compilar.
+    IF p_resultado IS NULL THEN
+      p_resultado := TO_CLOB('[]');
+    END IF;
   END listar_periodos;
 
   ---------------------------------------------------------------------------
@@ -165,11 +170,16 @@ CREATE OR REPLACE PACKAGE BODY PKG_PRESENTISMO AS
   PROCEDURE listar_correcciones (p_periodo IN VARCHAR2, p_legajo IN NUMBER, p_resultado OUT CLOB) IS
   BEGIN
     validar_periodo(p_periodo);
-    SELECT NVL(JSON_ARRAYAGG(c.datos FORMAT JSON ORDER BY c.id RETURNING CLOB), TO_CLOB('[]'))
+    SELECT JSON_ARRAYAGG(c.datos FORMAT JSON ORDER BY c.id RETURNING CLOB)
       INTO p_resultado
       FROM tm_correcciones c
      WHERE c.periodo = p_periodo
        AND (p_legajo IS NULL OR c.legajo = p_legajo);
+    -- Sin filas, JSON_ARRAYAGG da NULL. No se usa NVL(…, TO_CLOB('[]')): en Oracle 23ai mezclar el LOB
+    -- de valor del RETURNING CLOB con un CLOB temporal da ORA-65513 al compilar.
+    IF p_resultado IS NULL THEN
+      p_resultado := TO_CLOB('[]');
+    END IF;
   END listar_correcciones;
 
   PROCEDURE guardar_correccion (p_correccion IN CLOB) IS
@@ -214,11 +224,16 @@ CREATE OR REPLACE PACKAGE BODY PKG_PRESENTISMO AS
   PROCEDURE listar_pausas (p_periodo IN VARCHAR2, p_legajo IN NUMBER, p_resultado OUT CLOB) IS
   BEGIN
     validar_periodo(p_periodo);
-    SELECT NVL(JSON_ARRAYAGG(p.datos FORMAT JSON ORDER BY p.orden RETURNING CLOB), TO_CLOB('[]'))
+    SELECT JSON_ARRAYAGG(p.datos FORMAT JSON ORDER BY p.orden RETURNING CLOB)
       INTO p_resultado
       FROM tm_pausas p
      WHERE p.periodo = p_periodo
        AND (p_legajo IS NULL OR p.legajo = p_legajo);
+    -- Sin filas, JSON_ARRAYAGG da NULL. No se usa NVL(…, TO_CLOB('[]')): en Oracle 23ai mezclar el LOB
+    -- de valor del RETURNING CLOB con un CLOB temporal da ORA-65513 al compilar.
+    IF p_resultado IS NULL THEN
+      p_resultado := TO_CLOB('[]');
+    END IF;
   END listar_pausas;
 
   PROCEDURE guardar_pausa (p_pausa IN CLOB, p_id OUT VARCHAR2) IS
@@ -256,11 +271,16 @@ CREATE OR REPLACE PACKAGE BODY PKG_PRESENTISMO AS
   PROCEDURE listar_justificaciones (p_periodo IN VARCHAR2, p_legajo IN NUMBER, p_resultado OUT CLOB) IS
   BEGIN
     validar_periodo(p_periodo);
-    SELECT NVL(JSON_ARRAYAGG(j.datos FORMAT JSON ORDER BY j.id RETURNING CLOB), TO_CLOB('[]'))
+    SELECT JSON_ARRAYAGG(j.datos FORMAT JSON ORDER BY j.id RETURNING CLOB)
       INTO p_resultado
       FROM tm_justificaciones j
      WHERE j.periodo = p_periodo
        AND (p_legajo IS NULL OR j.legajo = p_legajo);
+    -- Sin filas, JSON_ARRAYAGG da NULL. No se usa NVL(…, TO_CLOB('[]')): en Oracle 23ai mezclar el LOB
+    -- de valor del RETURNING CLOB con un CLOB temporal da ORA-65513 al compilar.
+    IF p_resultado IS NULL THEN
+      p_resultado := TO_CLOB('[]');
+    END IF;
   END listar_justificaciones;
 
   PROCEDURE guardar_justificacion (p_justificacion IN CLOB) IS
