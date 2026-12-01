@@ -1,0 +1,7 @@
+{
+  "rolPorDefecto": "lector",
+  "mapeo": {
+    "RRHH_ADMIN": "configurador",
+    "RRHH_EDITOR": "editor"
+  }
+}

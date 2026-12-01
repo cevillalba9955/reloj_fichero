@@ -8,10 +8,11 @@ import { createOracleRosterRepository } from '../db/oracle-roster-repository.js'
 import { createOracleActiveEmployeesProvider } from '../roster/oracle-active-employees-provider.js';
 import { createDailyCachedActiveEmployeesProvider } from '../roster/daily-cached-active-employees-provider.js';
 import { createRosterFetchLogger } from '../logging/roster-fetch-logger.js';
-import { registrarFichadas } from '../presentismo/adapters/file-fichadas-archive.js';
-import { createFilePresentismoRepository } from '../presentismo/adapters/file-presentismo-repository.js';
+import { crearPersistencia } from '../db/fabrica-persistencia.js';
 import { createPresentismoLogger } from '../presentismo/logging/presentismo-logger.js';
 import { connectSocket } from '../protocol/client.js';
+import { resolverParametrosServicio } from '../config/parametros-servicio.js';
+import { BaseNoDisponibleError } from '../db/errores.js';
 
 export class InvalidArgsError extends Error {}
 
@@ -44,7 +45,13 @@ function parseBooleano(envValue) {
 // (único checkpoint "entrada" 07:00 con ventana de un solo lado de 30 min,
 // sondeo cada 5min) salvo que se sobreescriban por CLI o por variables de
 // entorno FICHADAS_*.
-export function parseCliArgs(argv, env = process.env) {
+//
+// feature 044 (US4, research.md R7): con `servicioBase` (el documento `servicio` leído de la base, o
+// `null` si todavía no existe) la precedencia de los parámetros editables pasa a ser
+// **argumento CLI > base > default**: las variables FICHADAS_* correspondientes ya no se leen, y si
+// siguen definidas con otro valor se devuelve un aviso en `avisos`. Sin `servicioBase` (modo
+// archivo, transitorio) rige la precedencia de siempre: argumento > FICHADAS_* > default.
+export function parseCliArgs(argv, env = process.env, { servicioBase } = {}) {
   let values;
   try {
     // Sin `default` en parseArgs: un valor no provisto queda `undefined`, para
@@ -72,8 +79,41 @@ export function parseCliArgs(argv, env = process.env) {
     throw new InvalidArgsError(err.message);
   }
 
-  const host = pick(values.host, env.FICHADAS_HOST, undefined);
+  const desdeBase = servicioBase !== undefined;
+  let avisos = [];
+  // Fuente de cada parámetro editable: en modo base, argumento > base > default (valor ya tipado,
+  // pasado a texto para reutilizar las validaciones de abajo); si no, argumento > entorno > default.
+  let desdeLaBase = null;
+  if (desdeBase) {
+    const numeroOpcional = (v) => (v === undefined ? undefined : Number(v));
+    ({ parametros: desdeLaBase, avisos } = resolverParametrosServicio({
+      cli: {
+        host: values.host,
+        port: numeroOpcional(values.port),
+        timeoutMs: numeroOpcional(values['timeout-ms']),
+        tickIntervalMs: numeroOpcional(values['tick-interval-ms']),
+        statusIntervalMs: numeroOpcional(values['status-interval-ms']),
+        entradaHora: values['entrada-hora'],
+        entradaDuracion: numeroOpcional(values['entrada-duracion']),
+        fullHandshake: values['full-handshake'] ? true : undefined,
+      },
+      base: servicioBase,
+      env,
+    }));
+  }
+  const fuente = (campo, cliValue, envValue, def) => {
+    if (!desdeBase) return pick(cliValue, envValue, def);
+    const v = desdeLaBase[campo];
+    return v === '' || v === undefined || v === null ? def : String(v);
+  };
+
+  const host = fuente('host', values.host, env.FICHADAS_HOST, undefined);
   if (!host) {
+    if (desdeBase) {
+      throw new InvalidArgsError(
+        'Falta la IP del reloj RS596: cargala en la página Configuración (Reloj y servicio) o pasala por --host <ip>.',
+      );
+    }
     throw new InvalidArgsError(
       'Falta la IP del reloj RS596: pasala por --host <ip> o por la variable de entorno FICHADAS_HOST. ' +
       'Uso: --host <ip> [--port 5005] [--padron archivo|oracle] ' +
@@ -92,25 +132,25 @@ export function parseCliArgs(argv, env = process.env) {
     );
   }
 
-  const port = parseEntero('--port / FICHADAS_PORT', pick(values.port, env.FICHADAS_PORT, '5005'));
+  const port = parseEntero('--port / FICHADAS_PORT', fuente('port', values.port, env.FICHADAS_PORT, '5005'));
   if (port <= 0) throw new InvalidArgsError(`--port / FICHADAS_PORT invalido: "${port}" (debe ser > 0)`);
 
-  const timeoutMs = parseEntero('--timeout-ms / FICHADAS_TIMEOUT_MS', pick(values['timeout-ms'], env.FICHADAS_TIMEOUT_MS, '5000'));
+  const timeoutMs = parseEntero('--timeout-ms / FICHADAS_TIMEOUT_MS', fuente('timeoutMs', values['timeout-ms'], env.FICHADAS_TIMEOUT_MS, '5000'));
   if (timeoutMs <= 0) throw new InvalidArgsError(`--timeout-ms / FICHADAS_TIMEOUT_MS invalido: "${timeoutMs}" (debe ser > 0)`);
 
   const tickIntervalMs = parseEntero(
     '--tick-interval-ms / FICHADAS_TICK_INTERVAL_MS',
-    pick(values['tick-interval-ms'], env.FICHADAS_TICK_INTERVAL_MS, String(5 * 60 * 1000))
+    fuente('tickIntervalMs', values['tick-interval-ms'], env.FICHADAS_TICK_INTERVAL_MS, String(5 * 60 * 1000))
   );
   if (tickIntervalMs <= 0) throw new InvalidArgsError(`--tick-interval-ms / FICHADAS_TICK_INTERVAL_MS invalido: "${tickIntervalMs}" (debe ser > 0)`);
 
   const statusIntervalMs = parseEntero(
     '--status-interval-ms / FICHADAS_STATUS_INTERVAL_MS',
-    pick(values['status-interval-ms'], env.FICHADAS_STATUS_INTERVAL_MS, String(60 * 1000))
+    fuente('statusIntervalMs', values['status-interval-ms'], env.FICHADAS_STATUS_INTERVAL_MS, String(60 * 1000))
   );
   if (statusIntervalMs <= 0) throw new InvalidArgsError(`--status-interval-ms / FICHADAS_STATUS_INTERVAL_MS invalido: "${statusIntervalMs}" (debe ser > 0)`);
 
-  const entradaDuracion = parseEntero('--entrada-duracion / FICHADAS_ENTRADA_DURACION', pick(values['entrada-duracion'], env.FICHADAS_ENTRADA_DURACION, '30'));
+  const entradaDuracion = parseEntero('--entrada-duracion / FICHADAS_ENTRADA_DURACION', fuente('entradaDuracion', values['entrada-duracion'], env.FICHADAS_ENTRADA_DURACION, '30'));
   if (entradaDuracion < 0) throw new InvalidArgsError(`--entrada-duracion / FICHADAS_ENTRADA_DURACION invalido: "${entradaDuracion}" (debe ser >= 0)`);
 
   // feature 010 (US4): puerto del servidor de control HTTP local (127.0.0.1).
@@ -140,14 +180,43 @@ export function parseCliArgs(argv, env = process.env) {
     tickIntervalMs,
     statusIntervalMs,
     controlPort,
-    fullHandshake: values['full-handshake'] || parseBooleano(env.FICHADAS_FULL_HANDSHAKE),
+    fullHandshake: desdeBase
+      ? desdeLaBase.fullHandshake === true
+      : values['full-handshake'] || parseBooleano(env.FICHADAS_FULL_HANDSHAKE),
     checkpoints: {
       entrada: {
-        horaEsperada: pick(values['entrada-hora'], env.FICHADAS_ENTRADA_HORA, '07:00'),
+        horaEsperada: fuente('entradaHora', values['entrada-hora'], env.FICHADAS_ENTRADA_HORA, '07:00'),
         duracionMinutos: entradaDuracion,
       },
     },
+    avisos,
   };
+}
+
+// feature 044 (US4, R7/R14): lee el documento `servicio` de la base al arrancar. Si la base no
+// responde NO aborta: avisa y reintenta cada `demoraMs` hasta poder leerlo (el reloj no se puede
+// consultar sin saber su host). Otros errores (p. ej. credenciales mal configuradas en el código)
+// se propagan.
+export async function leerServicioConReintento({
+  obtener,
+  print = console.error,
+  esperar = (ms) => new Promise((r) => { setTimeout(r, ms); }),
+  demoraMs = 10_000,
+}) {
+  for (let intento = 1; ; intento += 1) {
+    try {
+      const { valor } = await obtener();
+      return valor;
+    } catch (err) {
+      if (!(err instanceof BaseNoDisponibleError)) throw err;
+      print(
+        `No se puede conectar con la base de datos para leer la configuración del servicio (intento ${intento}). `
+        + `Reintento en ${Math.round(demoraMs / 1000)} s.`,
+      );
+      // eslint-disable-next-line no-await-in-loop
+      await esperar(demoraMs);
+    }
+  }
 }
 
 // FR-013: la selección del origen del padrón (archivo local o RRHH/Oracle) es
@@ -155,9 +224,12 @@ export function parseCliArgs(argv, env = process.env) {
 // configuración de entorno de forma fail-fast (FR-004/FR-005) ANTES de armar
 // la cadena repositorio → provider Oracle → decorator diario; una config
 // inválida lanza ConfiguracionPadronInvalidaError (el CLI aborta el arranque).
+//
+// feature 044: con `PRESENTISMO_PERSISTENCIA=oracle` el modo `archivo` (copia local del padrón) lee el
+// snapshot del período en curso de la base (`activeEmployeesProvider`), no `config/active-employees.json`.
 export function createRosterProvider(
   options,
-  { env = process.env, serviceId = 'servicio-fichadas' } = {}
+  { env = process.env, serviceId = 'servicio-fichadas', activeEmployeesProvider = null } = {}
 ) {
   if (options.padron === 'oracle') {
     const config = readOracleRosterConfig(env); // fail-fast: nombra faltantes, sin exponer valores
@@ -166,6 +238,7 @@ export function createRosterProvider(
     const inner = createOracleActiveEmployeesProvider({ repository, logger: rosterLogger });
     return createDailyCachedActiveEmployeesProvider({ inner, logger: rosterLogger });
   }
+  if (activeEmployeesProvider) return activeEmployeesProvider;
   return createLocalFileActiveEmployeesProvider({ filePath: options.rosterConfigPath });
 }
 
@@ -190,8 +263,17 @@ function periodoDeFichada(fichada, now) {
 // escribe, no se pierde — las fichadas del reloj se re-reportan como
 // pendientes en el próximo ciclo), y se deja constancia en el logger si se
 // provee uno.
-export function createFichadasSink({ repoDir, now = () => new Date(), logger = null }) {
-  const repo = createFilePresentismoRepository({ repoDir });
+//
+// feature 044 (R10, FR-006/FR-007): el sink usa la persistencia de la fábrica (archivo u
+// Oracle, `PRESENTISMO_PERSISTENCIA`), o una inyectada (`persistencia`, para pruebas). Devuelve
+// `{ guardadas, omitidas }`: las `omitidas` son fichadas de un período cerrado que NO se
+// guardaron y que siguen en el reloj; el scheduler NO limpia la memoria del reloj mientras
+// haya alguna (antes se asumía que "se re-reportan", pero con la limpieza de la feature 043
+// esa suposición ya no vale). Si guardar FALLA, el error se propaga: el scheduler registra el
+// ciclo como error, no borra nada y reintenta en el ciclo siguiente (dedupe por rawHex).
+export function createFichadasSink({ repoDir, persistencia = null, now = () => new Date(), logger = null }) {
+  const { repo, fichadasWriter } =
+    persistencia ?? crearPersistencia({ env: { PRESENTISMO_REPO_DIR: repoDir }, now });
   return async function persistirFichadas(fichadas) {
     const porPeriodo = new Map();
     for (const f of fichadas) {
@@ -199,14 +281,19 @@ export function createFichadasSink({ repoDir, now = () => new Date(), logger = n
       if (!porPeriodo.has(periodo)) porPeriodo.set(periodo, []);
       porPeriodo.get(periodo).push(f);
     }
+    let guardadas = 0;
+    let omitidas = 0;
     for (const [periodo, grupo] of porPeriodo) {
       const calendario = await repo.cargarCalendario(periodo);
       if (calendario?.cerrado === true) {
         logger?.evento('fichadas_rechazadas_periodo_cerrado', { periodo, omitidas: grupo.length });
+        omitidas += grupo.length;
         continue;
       }
-      registrarFichadas({ repoDir, periodo, fichadas: grupo, now });
+      await fichadasWriter.registrarPeriodo({ periodo, fichadas: grupo, now });
+      guardadas += grupo.length;
     }
+    return { guardadas, omitidas };
   };
 }
 
@@ -266,7 +353,14 @@ export function crearServidorControl({
       }
       return responderJson(res, 200, limpieza.ok
         ? { ok: true, borrado: limpieza.borrado, fichadasDescargadas: limpieza.descargadas }
-        : { ok: false, borrado: false, fichadasDescargadas: limpieza.descargadas, motivo: limpieza.motivo });
+        : {
+          ok: false,
+          borrado: false,
+          fichadasDescargadas: limpieza.descargadas,
+          // feature 044 (R10): fichadas de períodos cerrados que no se guardaron y siguen en el reloj.
+          ...(limpieza.omitidas ? { fichadasSinGuardar: limpieza.omitidas } : {}),
+          motivo: limpieza.motivo,
+        });
     } catch (err) {
       return responderJson(res, 200, { ok: false, borrado: false, motivo: err.message });
     }
@@ -370,19 +464,29 @@ function formatEstadoResumen(state) {
 // fuerza el cierre de una sesion en curso).
 export function runService(
   options,
-  { print = console.log, statusIntervalMs = options.statusIntervalMs ?? 60 * 1000, onShutdown, persistirFichadas } = {}
+  { print = console.log, statusIntervalMs = options.statusIntervalMs ?? 60 * 1000, onShutdown, persistirFichadas, persistencia: persistenciaInyectada = null } = {}
 ) {
   // Fail-fast: si `--padron oracle` tiene configuración inválida, esto lanza
   // ConfiguracionPadronInvalidaError ANTES de programar ningún ciclo (FR-005).
-  const rosterProvider = createRosterProvider(options);
+  // La persistencia se crea ANTES que el padrón: en modo `oracle` el padrón local sale de la base.
+  const persistencia = persistirFichadas
+    ? null
+    : persistenciaInyectada ?? crearPersistencia({ env: { ...process.env, PRESENTISMO_REPO_DIR: options.repoDir } });
+  const rosterProvider = createRosterProvider(options, {
+    activeEmployeesProvider: process.env.PRESENTISMO_PERSISTENCIA === 'oracle' ? persistencia?.activeEmployeesProvider : null,
+  });
 
   // spec 005: por defecto el servicio persiste las fichadas en el archivo por
   // período (fuente de `calcular`). Inyectable para tests. El logger de
   // presentismo (013-reestructurar-data-periodos) deja constancia si algún
   // grupo se omite por período cerrado (FR-006).
+  //
+  // feature 044: la persistencia sale de la fábrica (`PRESENTISMO_PERSISTENCIA=archivo|oracle`).
+  // Crearla no abre conexiones (el pool de Oracle es perezoso): el servicio arranca aunque la
+  // base esté caída y cada ciclo falla (sin borrar el reloj) hasta que vuelva.
   const sink =
     persistirFichadas ??
-    createFichadasSink({ repoDir: options.repoDir, logger: createPresentismoLogger({ logDir: options.logDir }) });
+    createFichadasSink({ persistencia, logger: createPresentismoLogger({ logDir: options.logDir }) });
 
   const handle = startService({
     host: options.host,
@@ -412,7 +516,11 @@ export function runService(
   print(`Padron de empleados activos: ${origenPadron}`);
   print(`Sondeo cada ${options.tickIntervalMs}ms; timeout por consulta ${options.timeoutMs}ms`);
   print(`Log de ciclos: ${options.logDir}`);
-  print(`Fichadas persistidas en: ${options.repoDir} (P<periodo>/fichadas.json)`);
+  print(
+    process.env.PRESENTISMO_PERSISTENCIA === 'oracle'
+      ? 'Fichadas persistidas en: Oracle (esquema DB_EMPLEADOS, tabla TM_FICHADAS)'
+      : `Fichadas persistidas en: ${options.repoDir} (P<periodo>/fichadas.json)`,
+  );
   print(formatEstadoResumen(handle.getState()));
 
   const statusTimer = setInterval(() => {
@@ -427,7 +535,8 @@ export function runService(
     controlServer?.close();
     handle.stop();
     print('Servicio detenido (una sesion en curso, si la hubiera, termina por si sola).');
-    onShutdown?.();
+    // Cierre ordenado del pool de Oracle (no-op con archivo) antes de salir.
+    Promise.resolve(persistencia?.cerrar()).catch(() => {}).finally(() => onShutdown?.());
   }
 
   process.on('SIGINT', () => shutdown('SIGINT'));
@@ -436,17 +545,34 @@ export function runService(
   return handle;
 }
 
-function main() {
+async function main() {
+  const argv = process.argv.slice(2);
+  // feature 044 (US4): en modo oracle los parámetros editables del servicio salen de la base.
+  let persistencia = null;
+  let servicioBase;
+  if ((process.env.PRESENTISMO_PERSISTENCIA ?? '').trim().toLowerCase() === 'oracle') {
+    try {
+      persistencia = crearPersistencia({ env: process.env });
+    } catch (err) {
+      console.error(err.message);
+      process.exitCode = 4;
+      return;
+    }
+    servicioBase = await leerServicioConReintento({ obtener: () => persistencia.crearConfigStore().obtener('servicio') });
+  }
+
   let options;
   try {
-    options = parseCliArgs(process.argv.slice(2));
+    options = parseCliArgs(argv, process.env, persistencia ? { servicioBase } : {});
   } catch (err) {
     console.error(err.message);
     process.exitCode = 3;
+    await persistencia?.cerrar();
     return;
   }
+  for (const aviso of options.avisos ?? []) console.warn(`AVISO: ${aviso}`);
   try {
-    runService(options, { onShutdown: () => process.exit(0) });
+    runService(options, { onShutdown: () => process.exit(0), persistencia });
   } catch (err) {
     // FR-005: configuración del padrón Oracle inválida → abortar el arranque
     // con un mensaje accionable, antes de programar ciclos.

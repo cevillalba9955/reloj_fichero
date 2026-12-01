@@ -1,0 +1,191 @@
+{
+  "calendario": {
+    "periodo": "199902",
+    "esquemaSemanal": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "dias": [
+      {
+        "fecha": "1999-02-01",
+        "dd": 1,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-02",
+        "dd": 2,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-03",
+        "dd": 3,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-04",
+        "dd": 4,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-05",
+        "dd": 5,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-06",
+        "dd": 6,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-07",
+        "dd": 7,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-08",
+        "dd": 8,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-09",
+        "dd": 9,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-10",
+        "dd": 10,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-11",
+        "dd": 11,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-12",
+        "dd": 12,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-13",
+        "dd": 13,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-14",
+        "dd": 14,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-15",
+        "dd": 15,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-16",
+        "dd": 16,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-17",
+        "dd": 17,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-18",
+        "dd": 18,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-19",
+        "dd": 19,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-20",
+        "dd": 20,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-21",
+        "dd": 21,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-22",
+        "dd": 22,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-23",
+        "dd": 23,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-24",
+        "dd": 24,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-25",
+        "dd": 25,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-26",
+        "dd": 26,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-27",
+        "dd": 27,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-02-28",
+        "dd": 28,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      }
+    ],
+    "cerrado": true,
+    "cierre": {
+      "autor": "rrhh-prueba",
+      "fechaHora": "1999-03-01T10:00:00.000Z"
+    },
+    "reapertura": null
+  },
+  "correcciones": [],
+  "pausas": [],
+  "justificaciones": []
+}

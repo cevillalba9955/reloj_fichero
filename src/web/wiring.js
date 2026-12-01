@@ -1,15 +1,7 @@
 import { hoyLocal } from '../presentismo/domain/calendario-mes.js';
-import { loadCategoriasConfig } from '../presentismo/config/categorias-config.js';
-import { loadMotivosAusenciaConfig } from '../presentismo/config/motivos-ausencia-config.js';
-import { loadVacacionesConfig } from '../presentismo/config/vacaciones-config.js';
-import { loadRolesConfig } from '../config/roles-config.js';
-import { createFilePresentismoRepository } from '../presentismo/adapters/file-presentismo-repository.js';
-import { createFileVacacionesRepository } from '../presentismo/adapters/file-vacaciones-repository.js';
 import { createPresentismoLogger } from '../presentismo/logging/presentismo-logger.js';
 import { createCalcularPresentismoService } from '../presentismo/service/calcular-presentismo-service.js';
-import { createFilePadronCategoryProvider } from '../presentismo/adapters/file-padron-category-provider.js';
-import { createArchiveFichadasProvider } from '../presentismo/adapters/archive-fichadas-provider.js';
-import { createLocalFileActiveEmployeesProvider } from '../roster/local-file-active-employees-provider.js';
+import { crearPersistencia } from '../db/fabrica-persistencia.js';
 import { createConsultarRelojCliente } from '../presentismo/service/consultar-reloj-cliente.js';
 import { crearSincronizadorPadron } from './padron-sync.js';
 
@@ -44,8 +36,9 @@ export function crearContextoWeb(env = process.env) {
   const rutaEnv = env.CONFIGURACION_ENV_PATH ?? '.env';
   // feature 011 (FR-013): granularidad del "Resumen del Período". Variable
   // vacía cae al default (misma convención que FICHADAS_*, spec 002).
-  const modoResumenPeriodo = (env.PRESENTISMO_RESUMEN_PERIODO || 'MENSUAL').toUpperCase();
-  if (modoResumenPeriodo !== 'MENSUAL' && modoResumenPeriodo !== 'QUINCENAL') {
+  // feature 044 (US4): solo en modo `archivo`; en `oracle` sale del documento `servicio` de la base.
+  const modoResumenPeriodoEnv = (env.PRESENTISMO_RESUMEN_PERIODO || 'MENSUAL').toUpperCase();
+  if (modoResumenPeriodoEnv !== 'MENSUAL' && modoResumenPeriodoEnv !== 'QUINCENAL') {
     throw new Error(
       `presentismo: PRESENTISMO_RESUMEN_PERIODO inválido "${env.PRESENTISMO_RESUMEN_PERIODO}" (se espera MENSUAL o QUINCENAL)`,
     );
@@ -57,69 +50,42 @@ export function crearContextoWeb(env = process.env) {
   // determinista. Mismo criterio de override que las demás variables de entorno.
   const hoyISO = env.PRESENTISMO_HOY || hoyLocal();
 
-  // feature 014 — a diferencia de 007-012 (que cacheaban la config parseada
-  // una sola vez al arrancar el proceso), esta feature permite editar
-  // categorias.json/motivos-ausencia.json en caliente desde la página de
-  // Configuración (US2 FR: el motivo nuevo aparece "en el selector de
-  // Justificación"; US3 FR: la categoría editada "se refleja en los próximos
-  // cálculos"). Envolver el acceso para releer+re-parsear el archivo en cada
-  // llamada evita que el proceso web siga sirviendo una copia en memoria
-  // vieja tras un guardado, sin tener que reiniciar `rs956-web` — el costo es
-  // un `readFileSync`+parse de un archivo pequeño por llamada, despreciable
-  // para el volumen de uso de este sistema. `esquemaSemanal` es la única
-  // excepción: se captura una sola vez al construir el servicio (como ya
-  // hacía `generarCalendario`, spec 013), consistente con "un período en
-  // curso no se recalcula retroactivamente" (spec 014, Edge Cases).
-  const categoriasConfigInicial = loadCategoriasConfig(configPath);
-  const categoriasConfig = {
-    esquemaSemanal: categoriasConfigInicial.esquemaSemanal,
-    get modalidades() {
-      return loadCategoriasConfig(configPath).modalidades;
+  // feature 044 (US4, research.md R6) — configuración funcional (categorías/modalidades, motivos de
+  // ausencia, vacaciones), roles y parámetros del servicio salen de un ConfigStore: archivos en modo
+  // `archivo` (relectura en caliente como en la feature 014), TM_CONFIGURACION en modo `oracle`.
+  // El store expone los MISMOS objetos síncronos que antes armaba este archivo (el dominio y la ACL
+  // no cambian) y el router lo refresca al inicio de cada request (`configStore.refrescar()`).
+  // feature 044: TODO el estado operativo (períodos y sus ajustes, fichadas, padrón y vacaciones) sale
+  // de la fábrica de persistencia (`PRESENTISMO_PERSISTENCIA`): archivo por defecto, Oracle (esquema
+  // db_empleados) con `oracle`. El dominio y el servicio reciben los mismos puertos en ambos casos.
+  // 013-reestructurar-data-periodos (FR-004): el padrón es por período; los proveedores resuelven el
+  // mes en curso en cada llamada (research.md §5), nunca uno fijo al arrancar el servidor.
+  const persistencia = crearPersistencia({ env: { ...env, PRESENTISMO_REPO_DIR: repoDir } });
+  const configStore = persistencia.crearConfigStore({
+    rutas: {
+      categorias: configPath,
+      'motivos-ausencia': motivosAusenciaConfigPath,
+      vacaciones: vacacionesConfigPath,
+      roles: rolesConfigPath,
+      servicio: rutaEnv,
     },
-    get categorias() {
-      return loadCategoriasConfig(configPath).categorias;
-    },
-    resolverModalidadPorCategoria: (codigo) => loadCategoriasConfig(configPath).resolverModalidadPorCategoria(codigo),
-  };
-  const motivosAusenciaConfig = {
-    listarActivos: () => loadMotivosAusenciaConfig(motivosAusenciaConfigPath).listarActivos(),
-    resolverMotivoActivo: (id) => loadMotivosAusenciaConfig(motivosAusenciaConfigPath).resolverMotivoActivo(id),
-  };
-  // spec 015 — igual criterio que motivosAusenciaConfig: re-lee+re-parsea en
-  // cada acceso para que editar config/vacaciones.json a mano tome efecto sin
-  // reiniciar el proceso web (SC-005, FR-011).
-  const vacacionesConfig = {
-    get incrementoAnual() {
-      return loadVacacionesConfig(vacacionesConfigPath).incrementoAnual;
-    },
-    get escalaAntiguedad() {
-      return loadVacacionesConfig(vacacionesConfigPath).escalaAntiguedad;
-    },
-  };
-  // feature 016 — mismo criterio que motivosAusenciaConfig/vacacionesConfig:
-  // re-lee+re-parsea en cada acceso para que editar config/roles.json a mano
-  // tome efecto sin reiniciar el proceso web (research.md §3).
-  const rolesConfig = {
-    get rolPorDefecto() {
-      return loadRolesConfig(rolesConfigPath).rolPorDefecto;
-    },
-    mapear: (rolOrigen) => loadRolesConfig(rolesConfigPath).mapear(rolOrigen),
-  };
-  const repo = createFilePresentismoRepository({ repoDir });
-  const vacacionesRepo = createFileVacacionesRepository({ repoDir });
+    modoResumenPeriodo: modoResumenPeriodoEnv,
+  });
+  const { categoriasConfig, motivosAusenciaConfig, vacacionesConfig, rolesConfig } = configStore;
+  const {
+    repo,
+    vacacionesRepo,
+    categoryProvider,
+    fichadasProvider,
+    activeEmployeesProvider,
+    padron,
+  } = persistencia;
   const logger = createPresentismoLogger({ logDir });
-  // 013-reestructurar-data-periodos (FR-004): el padrón es por período
-  // (`P<periodo>/padron.json`); ambos proveedores resuelven el mes en curso en
-  // cada llamada (research.md §5), nunca un `filePath` fijo cacheado al
-  // arrancar el servidor.
-  const categoryProvider = createFilePadronCategoryProvider({ repoDir });
-  const fichadasProvider = createArchiveFichadasProvider({ repoDir });
-  const activeEmployeesProvider = createLocalFileActiveEmployeesProvider({ repoDir });
   const consultarReloj = createConsultarRelojCliente({ baseUrl: controlUrl });
   // fix vacaciones — sincroniza el padrón (legajo+categoría+nombre+fechaIngreso)
   // desde Oracle bajo demanda: al iniciar un período nuevo (calendario-handlers.js)
   // y desde el botón manual de la página Configuración (padron-handlers.js).
-  const sincronizarPadronOracle = crearSincronizadorPadron({ repoDir, env });
+  const sincronizarPadronOracle = crearSincronizadorPadron({ padron, env });
   const service = createCalcularPresentismoService({
     repo,
     categoriasConfig,
@@ -146,22 +112,22 @@ export function crearContextoWeb(env = process.env) {
     // pinchado al período (categoría desde el padrón de ese período, FR-005) y
     // necesita el mismo provider de fichadas por período.
     fichadasProvider,
+    // Cierre ordenado del pool de Oracle (no-op con archivo), lo llama el servidor al apagarse.
+    cerrarPersistencia: persistencia.cerrar,
+    // Snapshot del padrón por período (archivo u Oracle): los handlers ya no arman rutas de archivo.
+    padron,
     activeEmployeesProvider,
     consultarReloj,
     sincronizarPadronOracle,
-    modoResumenPeriodo,
+    // Getter: en modo `oracle` refleja el documento `servicio` vigente (refrescado por request).
+    get modoResumenPeriodo() {
+      return configStore.modoResumenPeriodo;
+    },
     hoyISO,
-    // feature 014 — rutas de archivo que necesita configuracion-handlers.js
-    // para leer/escribir (env-file.js reescribe rutaEnv; categorias-config.js
-    // /motivos-ausencia-config.js re-parsean configPath/motivosAusenciaConfigPath
-    // en cada request, ver comentario arriba).
-    rutaEnv,
-    categoriasConfigPath: configPath,
-    motivosAusenciaConfigPath,
-    vacacionesConfigPath,
+    // feature 044 (US4) — configuración editable desde la página Configuración (con token).
+    configStore,
     // feature 016 — control de acceso (src/web/acl/autorizacion.js).
     rolesConfig,
-    rolesConfigPath,
     aclHeaderRol,
   };
 }

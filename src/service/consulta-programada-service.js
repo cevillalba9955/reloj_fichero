@@ -33,6 +33,8 @@ export function startService(options) {
     // spec 005: sink opcional de persistencia durable de fichadas; se pasa tal
     // cual al scheduler. Sin el, el servicio no persiste (comportamiento previo).
     persistirFichadas = null,
+    // feature 044: sesiones contra el reloj inyectables (solo pruebas); por defecto, las reales.
+    sesiones = undefined,
   } = options;
 
   if (rosterProvider) {
@@ -77,6 +79,7 @@ export function startService(options) {
     tickIntervalMs,
     fullHandshake,
     persistirFichadas,
+    ...(sesiones ? { sesiones } : {}),
   });
 
   scheduler.start();
@@ -125,16 +128,23 @@ export function startService(options) {
   // local (POST /tick, research.md §4). Es un disparo explícito del
   // administrador: consulta al reloj en cualquier momento (forzarConsulta
   // saltea la ventana de checkpoint), respetando el single-flight de 002.
+  // El ciclo devuelto lleva además `detail` (motivo de un error u omisión), que no forma parte de
+  // `getState().ultimoCiclo`.
+  function cicloConDetalle() {
+    const ciclo = scheduler.getUltimoCiclo();
+    return ciclo ? { ...ciclo, detail: scheduler.getUltimoDetalle() } : ciclo;
+  }
+
   async function tick() {
     await scheduler.tick({ forzarConsulta: true });
-    return scheduler.getUltimoCiclo();
+    return cicloConDetalle();
   }
 
   // feature 039: descarga + persiste + borra la memoria del reloj, y devuelve
   // { ciclo, limpieza } (limpieza es null si el ciclo se omitio o fallo antes).
   async function limpiarMemoriaReloj() {
     await scheduler.tick({ forzarConsulta: true, limpiarMemoria: true });
-    return { ciclo: scheduler.getUltimoCiclo(), limpieza: scheduler.getUltimaLimpieza() };
+    return { ciclo: cicloConDetalle(), limpieza: scheduler.getUltimaLimpieza() };
   }
 
   function stop() {

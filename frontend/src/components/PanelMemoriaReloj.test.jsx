@@ -41,6 +41,18 @@ test('un error al contar se muestra sin romper el panel', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('reloj apagado');
 });
 
+test('si no se borró por fichadas de períodos cerrados, muestra el motivo del servidor', async () => {
+  const user = userEvent.setup();
+  const motivo = '2 fichada(s) de períodos cerrados sin guardar; no se borró la memoria del reloj';
+  const cliente = clienteMock({ limpiarMemoriaReloj: vi.fn().mockRejectedValue(new Error(motivo)) });
+  render(<PanelMemoriaReloj cliente={cliente} />);
+  await screen.findByText('Fichadas en memoria: 12');
+  await user.click(screen.getByRole('button', { name: 'Limpiar memoria del reloj' }));
+  await user.click(await screen.findByRole('button', { name: 'Limpiar' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('no se borró la memoria del reloj');
+  expect(screen.getByText('Fichadas en memoria: 12')).toBeInTheDocument();
+});
+
 test('un error al limpiar se informa', async () => {
   const user = userEvent.setup();
   const cliente = clienteMock({ limpiarMemoriaReloj: vi.fn().mockRejectedValue(new Error('falló la descarga')) });

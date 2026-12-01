@@ -8,6 +8,11 @@ import { Form, Input, InputNumber, Button, Alert, Space, Switch, Select } from '
 // persiste y avisa que el servicio de fichadas necesita reiniciarse para
 // tomar el cambio (FR-006, un proceso ya en ejecución no lo aplica en
 // caliente).
+//
+// feature 044 (US4): los parámetros viven en la base (documento `servicio`).
+// El puerto del servidor de control (`controlPort`) ya no se edita acá: es
+// un puerto de proceso y queda en el entorno. Si otro usuario guardó antes
+// (conflicto), se avisa y se recargan los valores vigentes.
 
 export default function FormularioConexionReloj({ cliente }) {
   const [form] = Form.useForm();
@@ -63,6 +68,7 @@ export default function FormularioConexionReloj({ cliente }) {
       );
     } catch (err) {
       setErrorGuardado(err.message);
+      if (err.conflicto) await cargar();
     } finally {
       setGuardando(false);
     }
@@ -149,13 +155,6 @@ export default function FormularioConexionReloj({ cliente }) {
       </Form.Item>
       <Form.Item label="Usar handshake completo" name="fullHandshake" valuePropName="checked">
         <Switch />
-      </Form.Item>
-      <Form.Item
-        label="Puerto del servidor de control (vacío = deshabilitado)"
-        name="controlPort"
-        rules={[{ type: 'number', min: 1, max: 65535, message: 'Puerto entre 1 y 65535' }]}
-      >
-        <InputNumber min={1} max={65535} style={{ width: '100%' }} />
       </Form.Item>
       <Form.Item label="Granularidad del Resumen del Período" name="resumenPeriodo" rules={[{ required: true }]}>
         <Select

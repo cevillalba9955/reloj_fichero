@@ -58,7 +58,7 @@ async function servirEstatico(req, res) {
 // Crea la app (router + estáticos) sin escuchar todavía: útil para tests.
 export function crearApp({ env = process.env } = {}) {
   const ctx = crearContextoWeb(env);
-  const router = createRouter();
+  const router = createRouter({ antesDeCadaRequest: () => ctx.configStore.refrescar() });
   registrarRutas(router, ctx);
   registrarRutasFichadasHoy(router, ctx);
   registrarRutasResumenPeriodo(router, ctx);
@@ -69,10 +69,12 @@ export function crearApp({ env = process.env } = {}) {
   registrarRutasAcl(router, ctx);
   registrarRutasPadron(router, ctx);
 
-  return async function handler(req, res) {
+  async function handler(req, res) {
     const manejadaPorApi = await router.handle(req, res);
     if (!manejadaPorApi) await servirEstatico(req, res);
-  };
+  }
+  handler.cerrar = () => ctx.cerrarPersistencia();
+  return handler;
 }
 
 export function iniciarServidor({ env = process.env, port = Number(env.PRESENTISMO_WEB_PORT ?? 4173) } = {}) {
@@ -86,6 +88,13 @@ export function iniciarServidor({ env = process.env, port = Number(env.PRESENTIS
   server.listen(port, () => {
     console.log(`Presentismo Web escuchando en http://localhost:${port} (API en /api)`);
   });
+  // Apagado ordenado (systemd manda SIGTERM): deja de aceptar conexiones y cierra el pool de Oracle.
+  for (const senal of ['SIGINT', 'SIGTERM']) {
+    process.once(senal, () => {
+      server.close();
+      Promise.resolve(app.cerrar()).catch(() => {}).finally(() => process.exit(0));
+    });
+  }
   return server;
 }
 

@@ -1,0 +1,290 @@
+{
+  "calendario": {
+    "periodo": "199901",
+    "esquemaSemanal": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "dias": [
+      {
+        "fecha": "1999-01-01",
+        "dd": 1,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-02",
+        "dd": 2,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-03",
+        "dd": 3,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-04",
+        "dd": 4,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-05",
+        "dd": 5,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-06",
+        "dd": 6,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-07",
+        "dd": 7,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-08",
+        "dd": 8,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-09",
+        "dd": 9,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-10",
+        "dd": 10,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-11",
+        "dd": 11,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-12",
+        "dd": 12,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-13",
+        "dd": 13,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-14",
+        "dd": 14,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-15",
+        "dd": 15,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-16",
+        "dd": 16,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-17",
+        "dd": 17,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-18",
+        "dd": 18,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-19",
+        "dd": 19,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-20",
+        "dd": 20,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-21",
+        "dd": 21,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-22",
+        "dd": 22,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-23",
+        "dd": 23,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-24",
+        "dd": 24,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-25",
+        "dd": 25,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-26",
+        "dd": 26,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-27",
+        "dd": 27,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-28",
+        "dd": 28,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-29",
+        "dd": 29,
+        "clasificacion": "Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-30",
+        "dd": 30,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      },
+      {
+        "fecha": "1999-01-31",
+        "dd": 31,
+        "clasificacion": "No Laborable",
+        "reclasificadoManual": false
+      }
+    ],
+    "cerrado": false,
+    "cierre": null,
+    "reapertura": null
+  },
+  "correcciones": [
+    {
+      "periodo": "199901",
+      "legajo": 9100001,
+      "fecha": "1999-01-04",
+      "entradaCorregida": 420,
+      "motivo": "olvidó fichar",
+      "autor": "rrhh-prueba",
+      "fechaHora": "1999-01-20T12:00:00.000Z",
+      "vigente": false
+    },
+    {
+      "periodo": "199901",
+      "legajo": 9100001,
+      "fecha": "1999-01-04",
+      "entradaCorregida": 425,
+      "motivo": "corrección de la corrección",
+      "autor": "rrhh-prueba",
+      "fechaHora": "1999-01-20T12:00:00.000Z",
+      "vigente": true
+    },
+    {
+      "periodo": "199901",
+      "legajo": 9100002,
+      "fecha": "1999-01-05",
+      "valorCorregido": 480,
+      "motivo": "jornada completa ñandú",
+      "autor": "rrhh-prueba",
+      "fechaHora": "1999-01-20T12:00:00.000Z",
+      "vigente": true
+    }
+  ],
+  "pausas": [
+    {
+      "id": "pausa-9100001-1999-01-06-1",
+      "periodo": "199901",
+      "legajo": 9100001,
+      "fecha": "1999-01-06",
+      "tipo": "intermedia",
+      "desde": 600,
+      "hasta": 630,
+      "motivo": "trámite",
+      "autor": "rrhh-prueba",
+      "fechaHora": "1999-01-20T12:00:00.000Z",
+      "vigente": true
+    },
+    {
+      "id": "pausa-9100002-1999-01-07-1",
+      "periodo": "199901",
+      "legajo": 9100002,
+      "fecha": "1999-01-07",
+      "tipo": "retiro_anticipado",
+      "desde": 900,
+      "motivo": "médico",
+      "autor": "rrhh-prueba",
+      "fechaHora": "1999-01-20T12:00:00.000Z",
+      "vigente": false
+    }
+  ],
+  "justificaciones": [
+    {
+      "periodo": "199901",
+      "legajo": 9100002,
+      "fecha": "1999-01-08",
+      "motivoId": "enfermedad",
+      "etiquetaMotivo": "Enfermedad",
+      "tipoPago": "Paga",
+      "autor": "rrhh-prueba",
+      "fechaHora": "1999-01-20T12:00:00.000Z",
+      "vigente": false,
+      "reversion": {
+        "autor": "rrhh-prueba",
+        "fechaHora": "1999-01-21T09:00:00.000Z"
+      }
+    },
+    {
+      "periodo": "199901",
+      "legajo": 9100002,
+      "fecha": "1999-01-11",
+      "motivoId": "sin_aviso",
+      "etiquetaMotivo": "Sin Aviso",
+      "tipoPago": "No paga",
+      "autor": "rrhh-prueba",
+      "fechaHora": "1999-01-20T12:00:00.000Z",
+      "vigente": true
+    }
+  ]
+}

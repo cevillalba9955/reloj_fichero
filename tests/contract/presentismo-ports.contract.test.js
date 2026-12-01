@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,8 +6,11 @@ import { join } from 'node:path';
 import { assertCumplePuerto } from '../../src/presentismo/ports/index.js';
 import { createInMemoryPresentismoRepository } from '../../src/presentismo/adapters/in-memory-presentismo-repository.js';
 import { createFilePresentismoRepository } from '../../src/presentismo/adapters/file-presentismo-repository.js';
+import { crearFabricaOracle } from '../helpers/oracle-presentismo-fabrica.js';
 
-// Fábricas de repositorio a testear con el MISMO set (contrato).
+// Fábricas de repositorio a testear con el MISMO set (contrato). Son asíncronas para
+// admitir el adaptador Oracle (feature 044, T018), que solo se incluye si hay base y
+// DB_EMPLEADOS_PRUEBAS=1; si no, el caso `oracle` se saltea sin fallar.
 const fabricas = {
   'in-memory': () => ({ repo: createInMemoryPresentismoRepository(), cleanup: () => {} }),
   file: () => {
@@ -19,18 +22,26 @@ const fabricas = {
   },
 };
 
+const oracle = await crearFabricaOracle();
+if (oracle.fabrica) {
+  fabricas.oracle = oracle.fabrica;
+  after(() => oracle.fabrica.cerrar());
+} else {
+  test('[oracle] contrato de puertos', { skip: oracle.omitir }, () => {});
+}
+
 for (const [nombre, fabrica] of Object.entries(fabricas)) {
-  test(`[${nombre}] cumple el puerto PresentismoRepository`, () => {
-    const { repo, cleanup } = fabrica();
+  test(`[${nombre}] cumple el puerto PresentismoRepository`, async () => {
+    const { repo, cleanup } = await fabrica();
     try {
       assert.ok(assertCumplePuerto('PresentismoRepository', repo));
     } finally {
-      cleanup();
+      await cleanup();
     }
   });
 
   test(`[${nombre}] guarda y carga calendario`, async () => {
-    const { repo, cleanup } = fabrica();
+    const { repo, cleanup } = await fabrica();
     try {
       assert.equal(await repo.cargarCalendario('202607'), null);
       const cal = { periodo: '202607', dias: [{ fecha: '2026-07-01' }] };
@@ -39,12 +50,12 @@ for (const [nombre, fabrica] of Object.entries(fabricas)) {
       assert.equal(cargado.periodo, '202607');
       assert.equal(cargado.dias.length, 1);
     } finally {
-      cleanup();
+      await cleanup();
     }
   });
 
   test(`[${nombre}] corrección: alta, supersede previa y reversión`, async () => {
-    const { repo, cleanup } = fabrica();
+    const { repo, cleanup } = await fabrica();
     try {
       await repo.guardarCorreccion({ periodo: '202607', legajo: 1234, fecha: '2026-07-10', valorCorregido: 540, motivo: 'olvido' });
       await repo.guardarCorreccion({ periodo: '202607', legajo: 1234, fecha: '2026-07-10', valorCorregido: 480, motivo: 'ajuste' });
@@ -55,12 +66,12 @@ for (const [nombre, fabrica] of Object.entries(fabricas)) {
       vigentes = (await repo.listarCorrecciones('202607', 1234)).filter((c) => c.vigente);
       assert.equal(vigentes.length, 0);
     } finally {
-      cleanup();
+      await cleanup();
     }
   });
 
   test(`[${nombre}] pausa: alta, id y reversión`, async () => {
-    const { repo, cleanup } = fabrica();
+    const { repo, cleanup } = await fabrica();
     try {
       const id = await repo.guardarPausa({ periodo: '202607', legajo: 1234, fecha: '2026-07-13', desde: 720, hasta: 780, motivo: 'corte' });
       assert.ok(id, 'devuelve id');
@@ -70,23 +81,23 @@ for (const [nombre, fabrica] of Object.entries(fabricas)) {
       vigentes = (await repo.listarPausas('202607', 1234)).filter((p) => p.vigente);
       assert.equal(vigentes.length, 0);
     } finally {
-      cleanup();
+      await cleanup();
     }
   });
 
   test(`[${nombre}] rechaza corrección/pausa sin motivo`, async () => {
-    const { repo, cleanup } = fabrica();
+    const { repo, cleanup } = await fabrica();
     try {
       await assert.rejects(() => repo.guardarCorreccion({ periodo: '202607', legajo: 1, fecha: '2026-07-01', valorCorregido: 1, motivo: '' }));
       await assert.rejects(() => repo.guardarPausa({ periodo: '202607', legajo: 1, fecha: '2026-07-01', desde: 1, hasta: 2, motivo: '  ' }));
     } finally {
-      cleanup();
+      await cleanup();
     }
   });
 
   // feature 012 — Justificación de Ausencias: alta, no duplica vigentes y reversión.
   test(`[${nombre}] justificación: alta, una vigente por legajo/día y reversión`, async () => {
-    const { repo, cleanup } = fabrica();
+    const { repo, cleanup } = await fabrica();
     try {
       assert.deepEqual(await repo.listarJustificaciones('202607', 1234), []);
       await repo.guardarJustificacion({
@@ -113,18 +124,18 @@ for (const [nombre, fabrica] of Object.entries(fabricas)) {
       const okDeNuevo = await repo.revertirJustificacion('202607', 1234, '2026-07-10', { autor: 'c' });
       assert.equal(okDeNuevo, false, 'no hay nada vigente para revertir dos veces');
     } finally {
-      cleanup();
+      await cleanup();
     }
   });
 
   test(`[${nombre}] rechaza justificación sin motivoId`, async () => {
-    const { repo, cleanup } = fabrica();
+    const { repo, cleanup } = await fabrica();
     try {
       await assert.rejects(() =>
         repo.guardarJustificacion({ periodo: '202607', legajo: 1, fecha: '2026-07-01', motivoId: '' }),
       );
     } finally {
-      cleanup();
+      await cleanup();
     }
   });
 
@@ -133,7 +144,7 @@ for (const [nombre, fabrica] of Object.entries(fabricas)) {
   // justificación en 202607 Y en 202608 y verifica que cada listado/lectura
   // solo ve lo propio de su período.
   test(`[${nombre}] un período no mezcla sus datos con los de otro`, async () => {
-    const { repo, cleanup } = fabrica();
+    const { repo, cleanup } = await fabrica();
     try {
       await repo.guardarCalendario({ periodo: '202607', dias: [{ fecha: '2026-07-01' }] });
       await repo.guardarCalendario({ periodo: '202608', dias: [{ fecha: '2026-08-01' }, { fecha: '2026-08-02' }] });
@@ -180,7 +191,7 @@ for (const [nombre, fabrica] of Object.entries(fabricas)) {
 
       assert.deepEqual((await repo.listarPeriodos()).sort(), ['202607', '202608']);
     } finally {
-      cleanup();
+      await cleanup();
     }
   });
 }

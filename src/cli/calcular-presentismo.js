@@ -1,21 +1,15 @@
 import { loadCategoriasConfig } from '../presentismo/config/categorias-config.js';
-import { createFilePresentismoRepository } from '../presentismo/adapters/file-presentismo-repository.js';
 import { createPresentismoLogger } from '../presentismo/logging/presentismo-logger.js';
 import { createCalcularPresentismoService } from '../presentismo/service/calcular-presentismo-service.js';
 import { createOracleRosterRepository } from '../db/oracle-roster-repository.js';
 import { readOracleRosterConfig } from '../db/oracle-roster-config.js';
 import { createOracleEmployeeCategoryProvider } from '../presentismo/adapters/oracle-employee-category-provider.js';
-import {
-  createFilePadronCategoryProvider,
-  guardarSnapshotPadron,
-} from '../presentismo/adapters/file-padron-category-provider.js';
-import { createArchiveFichadasProvider } from '../presentismo/adapters/archive-fichadas-provider.js';
-import { registrarFichadas, leerExportsDeSesion } from '../presentismo/adapters/file-fichadas-archive.js';
+import { crearPersistencia } from '../db/fabrica-persistencia.js';
+import { leerExportsDeSesion } from '../output/sesiones-export.js';
 import { Clasificacion, mesActualPeriodo, exigirPeriodoAbierto } from '../presentismo/domain/calendario-mes.js';
 import { rutaCarpetaPeriodo, ARCHIVO_PADRON } from '../presentismo/domain/periodo-storage.js';
 import { parseHoraMinuto, formatHoraMinuto } from '../presentismo/domain/tiempo.js';
 import { join } from 'node:path';
-import { existsSync } from 'node:fs';
 
 // CLI del dominio de presentismo (contracts/cli-presentismo.md).
 // Precedencia de configuración: argumento CLI > variable de entorno > default.
@@ -96,7 +90,8 @@ function construirCategoryProvider(args) {
   if (resolverFuentePadron(args) === 'oracle') {
     return construirCategoryProviderOracle();
   }
-  return createFilePadronCategoryProvider({ repoDir: rutaRepoDir(args) });
+  // Snapshot local del mes en curso (archivo u Oracle db_empleados, según PRESENTISMO_PERSISTENCIA).
+  return persistenciaDe(args).categoryProvider;
 }
 
 // Raíz del repo de presentismo (013-reestructurar-data-periodos): las
@@ -107,17 +102,32 @@ function rutaRepoDir(args) {
   return resolver(args['repo-dir'], 'PRESENTISMO_REPO_DIR', './data/presentismo');
 }
 
+// feature 044: persistencia de la fábrica (`PRESENTISMO_PERSISTENCIA=archivo|oracle`), una por
+// invocación del CLI; `main()` la cierra al terminar (el pool de Oracle mantendría vivo el proceso).
+let persistenciaCompartida = null;
+function persistenciaDe(args) {
+  persistenciaCompartida ??= crearPersistencia({ env: { ...process.env, PRESENTISMO_REPO_DIR: rutaRepoDir(args) } });
+  return persistenciaCompartida;
+}
+
+// Dónde quedó el snapshot del padrón, para los mensajes del CLI.
+function destinoSnapshot(args, periodo) {
+  return process.env.PRESENTISMO_PERSISTENCIA === 'oracle'
+    ? `Oracle (TM_PADRON, período ${periodo})`
+    : join(rutaCarpetaPeriodo(rutaRepoDir(args), periodo), ARCHIVO_PADRON);
+}
+
 function construirServicio(args, { categoryProvider = null } = {}) {
   const repoDir = rutaRepoDir(args);
   const logDir = resolver(args['log-dir'], 'PRESENTISMO_LOG_DIR', './logs');
 
   const categoriasConfig = cargarCategoriasConfig(args);
-  const repo = createFilePresentismoRepository({ repoDir });
+  const repo = persistenciaDe(args).repo;
   const logger = createPresentismoLogger({ logDir });
   // Las fichadas del cálculo salen del archivo acumulativo por período
   // (poblado con `importar-fichadas`). Si el período no fue importado, el
   // provider devuelve lista vacía y el cálculo procede sin fichadas.
-  const fichadasProvider = createArchiveFichadasProvider({ repoDir });
+  const fichadasProvider = persistenciaDe(args).fichadasProvider;
 
   return createCalcularPresentismoService({ repo, categoriasConfig, logger, categoryProvider, fichadasProvider });
 }
@@ -129,19 +139,18 @@ function construirServicio(args, { categoryProvider = null } = {}) {
 // generación del calendario — solo avisa (edge case del spec: no fallar de
 // forma confusa).
 async function asegurarPadronDelPeriodo(args, periodo) {
-  const repoDir = rutaRepoDir(args);
-  const filePath = join(rutaCarpetaPeriodo(repoDir, periodo), ARCHIVO_PADRON);
-  if (existsSync(filePath)) return;
+  const padron = persistenciaDe(args).padron;
+  if (await padron.existeSnapshot(periodo)) return;
 
   try {
     const categoryProvider = construirCategoryProvider(args);
     const activos = await categoryProvider.listar();
     if (activos.length === 0) {
-      console.error(`Aviso: la fuente de padrón no devolvió legajos; no se creó ${filePath}.`);
+      console.error(`Aviso: la fuente de padrón no devolvió legajos; no se creó el snapshot del período ${periodo}.`);
       return;
     }
-    const datos = guardarSnapshotPadron({ filePath, empleados: activos });
-    console.log(`Padrón del período ${periodo} creado: ${datos.empleados.length} legajo(s) → ${filePath}`);
+    const datos = await padron.guardarSnapshot({ periodo, empleados: activos });
+    console.log(`Padrón del período ${periodo} creado: ${datos.empleados.length} legajo(s) → ${destinoSnapshot(args, periodo)}`);
   } catch (err) {
     console.error(`Aviso: no se pudo crear el padrón del período ${periodo} (${err.message}).`);
   }
@@ -291,9 +300,8 @@ async function cmdSincronizarPadron(args) {
   if (activos.length === 0) throw new Error('el padrón Oracle no devolvió legajos activos; no se sobrescribe el snapshot.');
 
   const periodo = mesActualPeriodo();
-  const filePath = join(rutaCarpetaPeriodo(rutaRepoDir(args), periodo), ARCHIVO_PADRON);
-  const datos = guardarSnapshotPadron({ filePath, empleados: activos, vista: oracleConfig.vistaPadron });
-  console.log(`Padrón sincronizado (período ${periodo}): ${datos.empleados.length} legajo(s) → ${filePath}`);
+  const datos = await persistenciaDe(args).padron.guardarSnapshot({ periodo, empleados: activos, vista: oracleConfig.vistaPadron });
+  console.log(`Padrón sincronizado (período ${periodo}): ${datos.empleados.length} legajo(s) → ${destinoSnapshot(args, periodo)}`);
   console.log(`  generado ${datos.generadoEn}`);
 }
 
@@ -312,7 +320,8 @@ async function cmdImportarFichadas(args) {
   // fichadas a un período cerrado se rechaza, igual que cualquier otra
   // escritura. No pasa por el servicio (registrarFichadas es de más bajo
   // nivel), así que la guarda se agrega acá, en el punto de entrada.
-  const calendarioActual = await createFilePresentismoRepository({ repoDir }).cargarCalendario(periodo);
+  const persistencia = persistenciaDe(args);
+  const calendarioActual = await persistencia.repo.cargarCalendario(periodo);
   if (calendarioActual) exigirPeriodoAbierto(calendarioActual);
 
   const { registros, archivos, errores } = leerExportsDeSesion({ inputDir });
@@ -320,7 +329,7 @@ async function cmdImportarFichadas(args) {
   const delPeriodo = registros.filter((r) => typeof r.fecha === 'string' && r.fecha.startsWith(prefijoFecha));
   const sinFecha = registros.filter((r) => r.fecha == null).length;
 
-  const { agregadas, duplicadas, total } = registrarFichadas({ repoDir, periodo, fichadas: delPeriodo });
+  const { agregadas, duplicadas, total } = await persistencia.fichadasWriter.registrarPeriodo({ periodo, fichadas: delPeriodo });
 
   // Registro correlacionable en el log (sin datos crudos, Principio V).
   const logDir = resolver(args['log-dir'], 'PRESENTISMO_LOG_DIR', './logs');
@@ -334,7 +343,10 @@ async function cmdImportarFichadas(args) {
   });
 
   console.log(`Fichadas importadas al período ${periodo}: +${agregadas} nuevas (${duplicadas} duplicadas) → ${total} en total`);
-  console.log(`  origen: ${archivos} archivo(s) de sesión en ${inputDir} → ${repoDir}/P${periodo}/fichadas.json`);
+  const destino = process.env.PRESENTISMO_PERSISTENCIA === 'oracle'
+    ? 'Oracle (TM_FICHADAS)'
+    : `${repoDir}/P${periodo}/fichadas.json`;
+  console.log(`  origen: ${archivos} archivo(s) de sesión en ${inputDir} → ${destino}`);
   if (sinFecha > 0) console.log(`  ⚠ ${sinFecha} fichada(s) sin fecha no se pudieron imputar a un período (omitidas)`);
   if (errores.length > 0) console.log(`  ⚠ ${errores.length} archivo(s) ilegibles omitidos: ${errores.join(', ')}`);
 }
@@ -448,8 +460,10 @@ async function main() {
     await handler(parseArgs(resto));
   } catch (err) {
     console.error(`Error: ${err.message}`);
+    await persistenciaCompartida?.cerrar().catch(() => {});
     process.exit(1);
   }
+  await persistenciaCompartida?.cerrar();
 }
 
 main();

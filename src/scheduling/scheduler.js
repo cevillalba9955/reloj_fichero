@@ -27,6 +27,9 @@ export function createScheduler({
   // parseadas del ciclo. Se inyecta desde el composition root (el scheduler no
   // conoce el dominio de presentismo). Sin sink, el servicio no persiste.
   persistirFichadas = null,
+  // feature 044: sesiones contra el reloj, inyectables para pruebas (por defecto, las reales
+  // del protocolo). `consultar` descarga las pendientes, `contar` solo cuenta, `limpiar` borra.
+  sesiones = { consultar: runQuerySession, contar: runCountSession, limpiar: runClearSession },
 }) {
   const cycleLogger = createServiceCycleLogger({ serviceId, logDir, now });
 
@@ -35,6 +38,10 @@ export function createScheduler({
   let ultimoCiclo = null;
   let cicloContador = 0;
   let ultimaLimpieza = null;
+  // El motivo del último ciclo (error, omitido). No forma parte de `ultimoCiclo` (forma fija de
+  // data-model.md §5 / getState()), pero el servicio lo expone en tick()/limpiarMemoriaReloj()
+  // para que el usuario vea por qué falló en vez de un mensaje genérico.
+  let ultimoDetalle = null;
 
   async function evaluarCheckpoints(instante) {
     for (const checkpoint of checkpoints) {
@@ -46,6 +53,7 @@ export function createScheduler({
 
   function registrar({ resultado, fichadasNuevas, duracionMs, detail }) {
     ultimoCiclo = cycleLogger.logCiclo({ resultado, fichadasNuevas, duracionMs, detail });
+    ultimoDetalle = detail ?? null;
     return ultimoCiclo;
   }
 
@@ -88,7 +96,7 @@ export function createScheduler({
       const sessionId = `${serviceId}-ciclo-${cicloContador}`;
       const sessionLogger = createSessionLogger({ sessionId, logDir, now });
 
-      const { session, rawRecords } = await runQuerySession({
+      const { session, rawRecords } = await sesiones.consultar({
         host,
         port,
         timeoutMs,
@@ -104,6 +112,7 @@ export function createScheduler({
       }
 
       let fichadasNuevas = 0;
+      let omitidas = 0;
       const fichadasDelCiclo = [];
       for (const raw of rawRecords) {
         const fichadaParseada = parseFichadaRecord(raw);
@@ -118,9 +127,15 @@ export function createScheduler({
       // modo que ninguna fichada se pierda (FR-004/FR-006). Un fallo de
       // persistencia se registra como ciclo `error` y se reintenta el proximo
       // ciclo (el reloj sigue reportando las pendientes). Nunca se loguea rawHex.
+      //
+      // feature 044 (R10): el sink devuelve `{ guardadas, omitidas }`. Las `omitidas` son
+      // fichadas que NO se guardaron sin que haya sido un error (período cerrado): siguen en
+      // el reloj y por eso la limpieza de memoria no puede borrarlo. Un sink que no devuelve
+      // nada se toma como "nada omitido".
       if (persistirFichadas && fichadasDelCiclo.length > 0) {
         try {
-          await persistirFichadas(fichadasDelCiclo);
+          const resultadoSink = await persistirFichadas(fichadasDelCiclo);
+          omitidas = resultadoSink?.omitidas ?? 0;
         } catch (errPersist) {
           const duracionMs = now().getTime() - inicio.getTime();
           registrar({
@@ -133,13 +148,30 @@ export function createScheduler({
         }
       }
 
-      // feature 039: borrado de la memoria del reloj. Solo si se descargo algo
-      // y se persistio sin error (el return anterior corta ante un fallo).
+      // feature 039/044: borrado de la memoria del reloj. Solo si se descargo algo, hay
+      // persistencia y TODAS las fichadas quedaron guardadas (un fallo de persistencia ya
+      // cortó con `return` arriba; las omitidas por período cerrado también lo impiden).
       if (limpiarMemoria) {
-        if (rawRecords.length === 0) {
+        const descargadas = rawRecords.length;
+        if (descargadas === 0) {
           ultimaLimpieza = { ok: true, descargadas: 0, borrado: false };
+        } else if (!persistirFichadas) {
+          ultimaLimpieza = {
+            ok: false,
+            descargadas,
+            borrado: false,
+            motivo: 'No hay persistencia de fichadas configurada: no se borró la memoria del reloj para no perderlas',
+          };
+        } else if (omitidas > 0) {
+          ultimaLimpieza = {
+            ok: false,
+            descargadas,
+            borrado: false,
+            omitidas,
+            motivo: `${omitidas} fichada(s) de períodos cerrados sin guardar; no se borró la memoria del reloj`,
+          };
         } else {
-          const limpieza = await runClearSession({
+          const limpieza = await sesiones.limpiar({
             host,
             port,
             timeoutMs,
@@ -147,8 +179,8 @@ export function createScheduler({
             fullHandshake,
           });
           ultimaLimpieza = limpieza.ok
-            ? { ok: true, descargadas: rawRecords.length, borrado: true }
-            : { ok: false, descargadas: rawRecords.length, borrado: false, motivo: limpieza.motivo };
+            ? { ok: true, descargadas, borrado: true }
+            : { ok: false, descargadas, borrado: false, motivo: limpieza.motivo };
         }
       }
 
@@ -184,6 +216,10 @@ export function createScheduler({
     return ultimoCiclo;
   }
 
+  function getUltimoDetalle() {
+    return ultimoDetalle;
+  }
+
   function getUltimaLimpieza() {
     return ultimaLimpieza;
   }
@@ -196,7 +232,7 @@ export function createScheduler({
     try {
       cicloContador += 1;
       const sessionId = `${serviceId}-conteo-${cicloContador}`;
-      return await runCountSession({
+      return await sesiones.contar({
         host,
         port,
         timeoutMs,
@@ -208,5 +244,5 @@ export function createScheduler({
     }
   }
 
-  return { start, stop, tick, getUltimoCiclo, getUltimaLimpieza, contarMemoria };
+  return { start, stop, tick, getUltimoCiclo, getUltimoDetalle, getUltimaLimpieza, contarMemoria };
 }

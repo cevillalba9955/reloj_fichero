@@ -1,0 +1,12 @@
+{
+  "generadoEn": "1999-02-01T10:00:00.000Z",
+  "vista": "V_PADRON",
+  "empleados": [
+    {
+      "legajo": 9100001,
+      "categoria": "ADMIN",
+      "nombre": "Pérez, Ana",
+      "fechaIngreso": "1990-03-01"
+    }
+  ]
+}

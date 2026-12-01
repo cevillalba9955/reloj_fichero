@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { rutaCarpetaPeriodo, ARCHIVO_PADRON } from '../domain/periodo-storage.js';
 import { mesActualPeriodo } from '../domain/calendario-mes.js';
+import { construirMapa } from './padron-dominio.js';
 
 // Snapshot local del padrón (legajo + categoría) para operar SIN conexión a
 // Oracle (Principio VI: estado operativo en archivo JSON; el padrón es dato de
@@ -22,30 +23,6 @@ import { mesActualPeriodo } from '../domain/calendario-mes.js';
 //     "empleados": [ { "legajo": N, "categoria": "PROD", "nombre": "Ada Lovelace" } ] }
 // `nombre` es opcional (para la IU); nunca contiene credenciales ni datos
 // biométricos (Principio V).
-
-// Normaliza filas crudas a un Map legajo→{categoria, nombre, fechaIngreso}
-// (dedup, descarte de legajos inválidos, vacíos→null): misma disciplina que
-// el provider Oracle. `fechaIngreso` (spec 015, FR-001) se descarta a null si
-// no es 'YYYY-MM-DD', sin descartar el legajo.
-function construirMapa(empleados) {
-  const mapa = new Map();
-  for (const { legajo, categoria, nombre, fechaIngreso } of empleados) {
-    const n = Number(legajo);
-    if (!Number.isInteger(n)) continue;
-    const codigo = categoria == null ? null : String(categoria).trim();
-    const nom = nombre == null ? null : String(nombre).trim();
-    const fechaIngresoValida =
-      typeof fechaIngreso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fechaIngreso.trim())
-        ? fechaIngreso.trim()
-        : null;
-    mapa.set(n, {
-      codigoCategoria: codigo && codigo.length > 0 ? codigo : null,
-      nombre: nom && nom.length > 0 ? nom : null,
-      fechaIngreso: fechaIngresoValida,
-    });
-  }
-  return mapa;
-}
 
 // `periodo` (018-informe-cierre-periodo): si se pasa, el provider queda
 // PINCHADO a ese período (`P<periodo>/padron.json`) en vez de resolver el mes

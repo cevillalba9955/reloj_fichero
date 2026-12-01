@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import { crearEntornoConfiguracion } from '../helpers/configuracion-entorno.js';
 import { loadCategoriasConfig } from '../../src/presentismo/config/categorias-config.js';
 
+// feature 044 (US4): las escrituras de Configuración exigen el token del documento (?token=).
+// `conToken` lee el token vigente con el GET del documento y arma la URL de la escritura.
+function documentoDe(path) {
+  if (path.startsWith('/api/configuracion/reloj')) return '/api/configuracion/reloj';
+  if (path.startsWith('/api/configuracion/motivos-ausencia')) return '/api/configuracion/motivos-ausencia';
+  return '/api/configuracion/categorias';
+}
+async function conToken(e, path, headers = undefined) {
+  const { token } = await (await fetch(`${e.base}${documentoDe(path)}`, { headers })).json();
+  return `${e.base}${path}?token=${encodeURIComponent(token ?? '')}`;
+}
+
 // feature 014 — Integración end-to-end de la página de Configuración, un
 // escenario por historia de usuario (spec.md, sección "Independent Test" de
 // cada una).
@@ -14,7 +26,7 @@ import { loadCategoriasConfig } from '../../src/presentismo/config/categorias-co
 test('US4: un valor fuera de rango en un parámetro operativo no persiste ningún campo del guardado', async () => {
   const e = await crearEntornoConfiguracion();
   try {
-    await fetch(`${e.base}/api/configuracion/reloj`, {
+    await fetch(await conToken(e, '/api/configuracion/reloj'), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ entradaHora: '07:30', entradaDuracion: -5 }),
@@ -30,7 +42,7 @@ test('US4: un valor fuera de rango en un parámetro operativo no persiste ningú
 test('US1: guardar host/puerto del reloj persiste y se refleja en una relectura posterior', async () => {
   const e = await crearEntornoConfiguracion();
   try {
-    await fetch(`${e.base}/api/configuracion/reloj`, {
+    await fetch(await conToken(e, '/api/configuracion/reloj'), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ host: '192.168.1.50', port: 5010 }),
@@ -50,7 +62,7 @@ test('US1: guardar host/puerto del reloj persiste y se refleja en una relectura 
 test('US2: un motivo creado en Configuración aparece en el selector de Justificación de Ausencias', async () => {
   const e = await crearEntornoConfiguracion();
   try {
-    await fetch(`${e.base}/api/configuracion/motivos-ausencia`, {
+    await fetch(await conToken(e, '/api/configuracion/motivos-ausencia'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: 'mudanza', etiqueta: 'Mudanza', tipoPago: 'No paga' }),
@@ -66,7 +78,7 @@ test('US2: un motivo creado en Configuración aparece en el selector de Justific
 test('US2: desactivar un motivo lo saca del selector sin tocar el catálogo completo', async () => {
   const e = await crearEntornoConfiguracion();
   try {
-    await fetch(`${e.base}/api/configuracion/motivos-ausencia/enfermedad`, {
+    await fetch(await conToken(e, '/api/configuracion/motivos-ausencia/enfermedad'), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ activo: false }),
@@ -87,7 +99,7 @@ test('US2: desactivar un motivo lo saca del selector sin tocar el catálogo comp
 test('US3: una categoría reasignada a otra modalidad usa el horario nuevo en el próximo cálculo', async () => {
   const e = await crearEntornoConfiguracion();
   try {
-    await fetch(`${e.base}/api/configuracion/categorias/modalidades`, {
+    await fetch(await conToken(e, '/api/configuracion/categorias/modalidades'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -101,7 +113,7 @@ test('US3: una categoría reasignada a otra modalidad usa el horario nuevo en el
         ventanaCierre: ['10:00', '23:59'],
       }),
     });
-    await fetch(`${e.base}/api/configuracion/categorias/categorias/ADMIN`, {
+    await fetch(await conToken(e, '/api/configuracion/categorias/categorias/ADMIN'), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ modalidad: 'quincenal_operarios' }),
@@ -121,7 +133,7 @@ test('US3: una categoría reasignada a otra modalidad usa el horario nuevo en el
 test('US3: eliminar una modalidad en uso se bloquea (no rompe la categoría que la usa)', async () => {
   const e = await crearEntornoConfiguracion();
   try {
-    const res = await fetch(`${e.base}/api/configuracion/categorias/modalidades/mensual`, { method: 'DELETE' });
+    const res = await fetch(await conToken(e, '/api/configuracion/categorias/modalidades/mensual'), { method: 'DELETE' });
     assert.equal(res.status, 409);
 
     const configRecargada = loadCategoriasConfig(e.categoriasPath);

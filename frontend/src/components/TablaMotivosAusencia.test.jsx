@@ -84,3 +84,32 @@ test('el switch de Activo desactiva un motivo sin abrir un diálogo', async () =
 
   await waitFor(() => expect(cliente.editarMotivo).toHaveBeenCalledWith('sin_aviso', { activo: false }));
 });
+
+// feature 044 (US4, T062) — conflicto de concurrencia.
+test('conflicto al editar desde el diálogo: lo cierra, avisa y recarga el catálogo', async () => {
+  const user = userEvent.setup();
+  const cliente = clienteMock({ editarMotivo: vi.fn().mockRejectedValue(Object.assign(new Error('Otro usuario modificó esta configuración. Se recargaron los datos: revisalos y repetí el cambio.'), { conflicto: true })) });
+  render(<TablaMotivosAusencia cliente={cliente} />);
+
+  await screen.findByText('Sin Aviso');
+  const fila = screen.getByText('Sin Aviso').closest('tr');
+  await user.click(within(fila).getByRole('button', { name: 'Editar' }));
+  const dialogo = await screen.findByRole('dialog');
+  await user.click(within(dialogo).getByRole('button', { name: 'Guardar' }));
+
+  expect(await screen.findByText(/Otro usuario modificó esta configuración/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(cliente.obtenerMotivos).toHaveBeenCalledTimes(2);
+});
+
+test('conflicto al alternar Activo: avisa y recarga', async () => {
+  const user = userEvent.setup();
+  const cliente = clienteMock({ editarMotivo: vi.fn().mockRejectedValue(Object.assign(new Error('Otro usuario modificó esta configuración. Se recargaron los datos: revisalos y repetí el cambio.'), { conflicto: true })) });
+  render(<TablaMotivosAusencia cliente={cliente} />);
+
+  await screen.findByText('Sin Aviso');
+  await user.click(within(screen.getByText('Sin Aviso').closest('tr')).getByRole('switch'));
+
+  expect(await screen.findByText(/Otro usuario modificó esta configuración/)).toBeInTheDocument();
+  await waitFor(() => expect(cliente.obtenerMotivos).toHaveBeenCalledTimes(2));
+});

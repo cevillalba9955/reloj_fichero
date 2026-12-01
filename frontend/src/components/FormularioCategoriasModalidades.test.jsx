@@ -111,3 +111,29 @@ test('reasignar la modalidad de una categoría existente', async () => {
 
   await waitFor(() => expect(cliente.editarCategoria).toHaveBeenCalledWith('ADMIN', { modalidad: 'quincenal_operarios' }));
 });
+
+// feature 044 (US4, T062) — conflicto de concurrencia.
+test('conflicto al guardar el esquema semanal: avisa y recarga las categorías', async () => {
+  const user = userEvent.setup();
+  const cliente = clienteMock({ guardarEsquemaSemanal: vi.fn().mockRejectedValue(Object.assign(new Error('Otro usuario modificó esta configuración. Se recargaron los datos: revisalos y repetí el cambio.'), { conflicto: true })) });
+  render(<FormularioCategoriasModalidades cliente={cliente} />);
+
+  await screen.findByText('Mensual');
+  await user.click(screen.getByRole('button', { name: 'Guardar esquema semanal' }));
+
+  await waitFor(() => expect(cliente.obtenerCategorias).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText(/Otro usuario modificó esta configuración/)).toBeInTheDocument();
+});
+
+test('conflicto al eliminar una modalidad: avisa y recarga', async () => {
+  const user = userEvent.setup();
+  const cliente = clienteMock({ eliminarModalidad: vi.fn().mockRejectedValue(Object.assign(new Error('Otro usuario modificó esta configuración. Se recargaron los datos: revisalos y repetí el cambio.'), { conflicto: true })) });
+  render(<FormularioCategoriasModalidades cliente={cliente} />);
+
+  await screen.findByText('Mensual');
+  await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+  await user.click(await screen.findByRole('button', { name: /ok|s[ií]/i }));
+
+  await waitFor(() => expect(cliente.obtenerCategorias).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText(/Otro usuario modificó esta configuración/)).toBeInTheDocument();
+});
