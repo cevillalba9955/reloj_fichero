@@ -1,7 +1,7 @@
 {
   "name": "rs956-presentismo-ui",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "description": "Frontend React de la pantalla principal (calendario mensual) del sistema de presentismo RS956 (feature 007).",
   "scripts": {

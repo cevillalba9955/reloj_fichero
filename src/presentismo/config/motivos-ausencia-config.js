@@ -1,4 +1,3 @@
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 
 // Configuración del catálogo de motivos de Justificación de Ausencias
 // (contracts/motivos-ausencia-config.schema.md, spec 012 FR-004..FR-006).
@@ -85,28 +84,6 @@ export function editarMotivo(config, id, cambios) {
   return parseMotivosAusenciaConfig(raw);
 }
 
-// Escritura atómica (archivo temporal + rename, FR-015): nunca deja el
-// archivo a medio escribir ante un fallo de disco.
-export function saveMotivosAusenciaConfig(path, config) {
-  const contenido = `${JSON.stringify(serializarMotivosAusenciaConfig(config), null, 2)}\n`;
-  const rutaTmp = `${path}.tmp-${process.pid}-${Date.now()}`;
-  writeFileSync(rutaTmp, contenido, 'utf8');
-  renameSync(rutaTmp, path);
-}
-
-// Carga desde archivo JSON (fail-fast ante ausencia / JSON inválido).
-export function loadMotivosAusenciaConfig(path) {
-  let contenido;
-  try {
-    contenido = readFileSync(path, 'utf8');
-  } catch {
-    fail(`no se pudo leer el archivo de configuración "${path}"`);
-  }
-  let raw;
-  try {
-    raw = JSON.parse(contenido);
-  } catch {
-    fail(`el archivo "${path}" no es JSON válido`);
-  }
-  return parseMotivosAusenciaConfig(raw);
-}
+// feature 044 (US6): la lectura/escritura de archivo (load*/save*) se retiró; la configuración vive en
+// TM_CONFIGURACION (src/db/oracle-config-store.js) y estos módulos conservan solo parseo, validación
+// y edición pura.

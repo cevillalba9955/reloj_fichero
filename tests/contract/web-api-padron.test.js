@@ -1,9 +1,13 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crearEntornoFichadasHoy } from '../helpers/fichadas-hoy-entorno.js';
+import { omitirSinBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // fix vacaciones — Contrato de POST /api/padron/sincronizar: fuerza la
 // sincronización del padrón desde Oracle (botón manual de la página
@@ -19,20 +23,20 @@ function rolesConDefault(rolPorDefecto) {
   return ruta;
 }
 
-test('POST /api/padron/sincronizar sin rol configurador → 403 ACCESO_DENEGADO', async () => {
+test('POST /api/padron/sincronizar sin rol configurador → 403 ACCESO_DENEGADO', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoFichadasHoy({ envExtra: { ACL_ROLES_CONFIG: rolesConDefault('editor') } });
   try {
     const res = await fetch(`${e.base}/api/padron/sincronizar`, { method: 'POST' });
     assert.equal(res.status, 403);
     assert.equal((await res.json()).error.codigo, 'ACCESO_DENEGADO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/padron/sincronizar con rol configurador pero sin Oracle configurado → 502 PADRON_SINCRONIZACION_FALLIDA', async () => {
+test('POST /api/padron/sincronizar con rol configurador pero sin Oracle configurado → 502 PADRON_SINCRONIZACION_FALLIDA', { skip: omitirSinBase }, async () => {
   // El entorno de fichadas-hoy es permisivo por defecto (rolPorDefecto: configurador,
-  // tests/helpers/acl-entorno.js) y no define RRHH_ORACLE_*.
+  // tests/helpers/base-pruebas.js) y no define RRHH_ORACLE_*.
   const e = await crearEntornoFichadasHoy();
   try {
     const res = await fetch(`${e.base}/api/padron/sincronizar`, { method: 'POST' });
@@ -41,6 +45,6 @@ test('POST /api/padron/sincronizar con rol configurador pero sin Oracle configur
     assert.equal(body.error.codigo, 'PADRON_SINCRONIZACION_FALLIDA');
     assert.match(body.error.mensaje, /Configuración del padrón Oracle inválida/);
   } finally {
-    e.close();
+    await e.close();
   }
 });

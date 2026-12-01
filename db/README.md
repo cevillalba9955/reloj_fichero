@@ -98,6 +98,29 @@ Las variables `DB_EMPLEADOS_*`, `DB_ADMIN_*` y `DB_EMPLEADOS_PRUEBAS` para los s
 (p. ej. `.env.db-dev`, ignorado por git) para no tocar el `.env` real:
 `node --env-file=.env.db-dev --import ./scripts/_conexion.js scripts/desplegar-db.js --crear-esquema` y luego sin opción.
 
+### Pruebas automáticas contra la base (US6)
+
+Desde la US6 la aplicación solo usa Oracle, así que los tests de la API y de la persistencia corren contra un
+esquema **exclusivo de pruebas** (`DB_EMPLEADOS_PRUEBAS` en el Docker de desarrollo), que cada archivo de test
+**vacía** al empezar (`tests/helpers/base-pruebas.js`; se niega a vaciar un esquema cuyo usuario no contenga
+`PRUEBA`). Variables en `.env.db-pruebas` (gitignored): `DB_EMPLEADOS_USER/PASSWORD/CONNECT_STRING` de ese esquema
+y `DB_EMPLEADOS_PRUEBAS=1`.
+
+```powershell
+npm run test:db      # node --env-file=.env.db-pruebas --test --test-concurrency=1 (archivos de a uno: comparten la base)
+npm test             # sin base (CI): las pruebas con base se saltean
+```
+
+Para crear el esquema: como `SYSTEM` en el contenedor, `CREATE USER DB_EMPLEADOS_PRUEBAS …` con los mismos grants
+que `deploy/db/00_crear_esquema.sql`, y `node --env-file=.env.db-pruebas --import ./scripts/_conexion.js
+scripts/aplicar-sql.js deploy/db/01_instalacion_inicial.sql`.
+
+### `config/*.example.json`
+
+Desde la US6 `config/` ya no es configuración viva: la configuración está en `TM_CONFIGURACION`. Los
+`config/*.example.json` se conservan **solo como semilla** de una instalación nueva (`npm run db:sembrar`) y como
+configuración de las pruebas. Los `config/*.json` locales que hubiera quedan sin uso (la migración ya los copió).
+
 ## Estado de validación
 
 ### US1 — Fichadas (T020–T033), 2026-11-24 — Oracle AI Database 26ai Free @ `localhost:1522/FREEPDB1`
@@ -179,3 +202,22 @@ Por Node (oracledb) no pasa.
 
 **Bug encontrado por la base real**: `IGNORE_ROW_ON_DUPKEY_INDEX` en una sola sentencia descartaba la fichada sin `rawHex` si el
 lote traía un repetido. Corregido en `PKG_FICHADAS.registrar` y `PKG_MIGRACION` (ver `resultados-migracion.md`).
+
+### US6 — Retiro definitivo de los archivos (T092–T099), 2026-12-01
+
+Precondición cumplida: migración de producción hecha y corte a `oracle` en el servidor (Oracle 21c XE).
+
+| Cambio / prueba | Resultado |
+|---|---|
+| Selector `PRESENTISMO_PERSISTENCIA` y adaptadores de archivo (presentismo, vacaciones, fichadas, padrón, empleados activos), `env-file.js`, `archivo-config-store.js`, `periodo-storage.js` y `load*/save*Config` | Retirados: la aplicación usa siempre `DB_EMPLEADOS` |
+| `scripts/comparar-resultados.js` | Retirado (dependía del adaptador de archivo; cumplió su función en el corte, ver `resultados-migracion.md`). La migración (`db:migrar-archivos`) sigue disponible: lee los archivos por su cuenta |
+| Tests de la API y de persistencia | Corren contra un esquema **exclusivo de pruebas** (`npm run test:db`, `tests/helpers/base-pruebas.js`); sin base se saltean (CI). Los tests exclusivos de los adaptadores de archivo se borraron |
+| Quickstart §9 (sin `data/` ni `config/*.json`) | ✅ web (8 endpoints 200: calendarios, fichadas de hoy, resumen, vacaciones, motivos, Configuración con token, ACL), CLI (`listar-padron`, `calcular`) y servicio (toma los parámetros de la base, avisa por `FICHADAS_*` viejas) funcionan; no se recrea ningún archivo de estado |
+
+**Hallazgos**:
+- La falla "previa" de `GET /api/motivos-ausencia` era la configuración local (`config/motivos-ausencia.json` con un motivo de más):
+  con la configuración de prueba versionada, el test pasa.
+- 10 tests dependen de la fecha y fallan los días 1 y 2 de cada mes (asumen que los días 1–3 del mes ya pasaron); fallan
+  igual con el código anterior en modo archivo. Corregido el de `control-acceso`; el resto queda como pendiente.
+- Si el puerto de control (`FICHADAS_CONTROL_PORT`) está ocupado, el servicio de fichadas termina con `EADDRINUSE` sin
+  manejarlo (comportamiento previo a la 044).

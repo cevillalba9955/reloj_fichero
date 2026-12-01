@@ -213,7 +213,7 @@ puerto del reloj, intervalos, ventana de entrada).
 ## 4. Puertos y adaptadores
 
 El dominio y el servicio de cálculo solo conocen **puertos**; la fábrica de persistencia elige
-el adaptador (Oracle; el de archivos es transitorio y se retira en US6).
+el adaptador: desde la US6, siempre Oracle (los de archivo se retiraron; en los tests unitarios quedan dobles en memoria).
 
 ```mermaid
 classDiagram

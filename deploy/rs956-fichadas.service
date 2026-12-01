@@ -12,8 +12,8 @@ Type=simple
 User=rs956
 Group=rs956
 
-# Los paths por defecto son relativos (./logs, ./config, ./data): el directorio
-# de trabajo DEBE ser la raíz de la instalación.
+# Los paths por defecto son relativos (./logs, .env): el directorio de trabajo
+# DEBE ser la raíz de la instalación.
 WorkingDirectory=/opt/rs956
 
 # Mismo cargador de .env que `npm run servicio` (Node >= 20.12).
@@ -26,12 +26,12 @@ Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30
 
-# Endurecimiento básico. El servicio solo necesita escribir logs y el archivo
-# de fichadas bajo la instalación.
+# Endurecimiento básico. El servicio solo escribe logs: desde la feature 044 las
+# fichadas y sus parámetros están en la base Oracle (DB_EMPLEADOS_* en .env).
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/rs956/logs /opt/rs956/data
+ReadWritePaths=/opt/rs956/logs
 PrivateTmp=true
 
 [Install]

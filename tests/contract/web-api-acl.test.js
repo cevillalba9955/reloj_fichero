@@ -1,10 +1,14 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crearEntornoFichadasHoy, fechaDelMes } from '../helpers/fichadas-hoy-entorno.js';
 import { CATEGORIAS_DEFAULT, MOTIVOS_DEFAULT } from '../helpers/configuracion-entorno.js';
+import { omitirSinBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // feature 016 — Contrato de la API de Control de Acceso.
 // Ver specs/016-control-acceso-roles/contracts/web-api-acl.md.
@@ -45,14 +49,14 @@ async function entornoAcl({ roles = ROLES_JSON, ...resto } = {}) {
 
   return {
     ...e,
-    close() {
-      e.close();
+    async close() {
+      await e.close();
       rmSync(raiz, { recursive: true, force: true });
     },
   };
 }
 
-test('GET /api/acl/mi-rol sin header → lector (rolPorDefecto)', async () => {
+test('GET /api/acl/mi-rol sin header → lector (rolPorDefecto)', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     const res = await fetch(`${e.base}/api/acl/mi-rol`);
@@ -60,50 +64,50 @@ test('GET /api/acl/mi-rol sin header → lector (rolPorDefecto)', async () => {
     const body = await res.json();
     assert.deepEqual(body, { rol: 'lector' });
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /api/acl/mi-rol con header mapeado a editor → editor', async () => {
+test('GET /api/acl/mi-rol con header mapeado a editor → editor', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     const res = await fetch(`${e.base}/api/acl/mi-rol`, { headers: { 'X-Apex-Rol': 'RRHH_EDITOR' } });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { rol: 'editor' });
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /api/acl/mi-rol con header mapeado a configurador → configurador', async () => {
+test('GET /api/acl/mi-rol con header mapeado a configurador → configurador', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     const res = await fetch(`${e.base}/api/acl/mi-rol`, { headers: { 'X-Apex-Rol': 'RRHH_ADMIN' } });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { rol: 'configurador' });
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /api/acl/mi-rol con header de valor no mapeado → lector', async () => {
+test('GET /api/acl/mi-rol con header de valor no mapeado → lector', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     const res = await fetch(`${e.base}/api/acl/mi-rol`, { headers: { 'X-Apex-Rol': 'NO_EXISTE' } });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { rol: 'lector' });
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('GET /api/acl/mi-rol respeta un rolPorDefecto distinto de lector', async () => {
+test('GET /api/acl/mi-rol respeta un rolPorDefecto distinto de lector', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl({ roles: { rolPorDefecto: 'editor', mapeo: {} } });
   try {
     const res = await fetch(`${e.base}/api/acl/mi-rol`);
     assert.deepEqual(await res.json(), { rol: 'editor' });
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -159,7 +163,7 @@ async function pedir(base, { metodo, ruta }, periodo, headers = {}) {
   return fetch(`${base}${path}`, opciones);
 }
 
-test('rol lector: 403 ACCESO_DENEGADO en cada ruta que requiere editor', async () => {
+test('rol lector: 403 ACCESO_DENEGADO en cada ruta que requiere editor', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     for (const item of RUTAS_REQUIEREN_EDITOR) {
@@ -169,11 +173,11 @@ test('rol lector: 403 ACCESO_DENEGADO en cada ruta que requiere editor', async (
       assert.equal(body.error.codigo, 'ACCESO_DENEGADO', `${item.metodo} ${item.ruta(e.periodo)}`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('rol lector: 403 ACCESO_DENEGADO en cada ruta de /api/configuracion (incluidos los GET)', async () => {
+test('rol lector: 403 ACCESO_DENEGADO en cada ruta de /api/configuracion (incluidos los GET)', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     for (const item of RUTAS_REQUIEREN_CONFIGURADOR) {
@@ -183,13 +187,13 @@ test('rol lector: 403 ACCESO_DENEGADO en cada ruta de /api/configuracion (inclui
       assert.equal(body.error.codigo, 'ACCESO_DENEGADO', `${item.metodo} ${item.ruta(e.periodo)}`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // --- rol editor: 200 en rutas de escritura, 403 en Configuración (US2, T027) --
 
-test('rol editor: pasa el gate (no 403) en cada ruta que requiere editor', async () => {
+test('rol editor: pasa el gate (no 403) en cada ruta que requiere editor', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     for (const item of RUTAS_REQUIEREN_EDITOR) {
@@ -197,24 +201,24 @@ test('rol editor: pasa el gate (no 403) en cada ruta que requiere editor', async
       assert.notEqual(res.status, 403, `${item.metodo} ${item.ruta(e.periodo)} no debería ser 403 para editor`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('rol editor: 403 ACCESO_DENEGADO en /api/configuracion', async () => {
+test('rol editor: 403 ACCESO_DENEGADO en /api/configuracion', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     const res = await fetch(`${e.base}/api/configuracion/reloj`, { headers: { 'X-Apex-Rol': 'RRHH_EDITOR' } });
     assert.equal(res.status, 403);
     assert.equal((await res.json()).error.codigo, 'ACCESO_DENEGADO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // --- rol configurador: 200 en todo (US3, T030) ------------------------------
 
-test('rol configurador: pasa el gate (no 403) en cada ruta de /api/configuracion', async () => {
+test('rol configurador: pasa el gate (no 403) en cada ruta de /api/configuracion', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     for (const item of RUTAS_REQUIEREN_CONFIGURADOR) {
@@ -222,11 +226,11 @@ test('rol configurador: pasa el gate (no 403) en cada ruta de /api/configuracion
       assert.notEqual(res.status, 403, `${item.metodo} ${item.ruta(e.periodo)} no debería ser 403 para configurador`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('rol configurador: pasa el gate (no 403) en cada ruta que requiere editor', async () => {
+test('rol configurador: pasa el gate (no 403) en cada ruta que requiere editor', { skip: omitirSinBase }, async () => {
   const e = await entornoAcl();
   try {
     for (const item of RUTAS_REQUIEREN_EDITOR) {
@@ -234,6 +238,6 @@ test('rol configurador: pasa el gate (no 403) en cada ruta que requiere editor',
       assert.notEqual(res.status, 403, `${item.metodo} ${item.ruta(e.periodo)} no debería ser 403 para configurador`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });

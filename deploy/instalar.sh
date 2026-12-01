@@ -8,10 +8,10 @@
 #   sudo deploy/instalar.sh [--sin-web]
 #
 # Queda manual (el script lo detecta y avisa):
-#   - Editar .env con la IP real del reloj y, para el snapshot del padrón,
-#     las credenciales RRHH_ORACLE_* (solo para ese paso puntual).
-#   - Generar data/presentismo/padron.json (sincronizar-padron, requiere
-#     Oracle) o copiarlo desde otra máquina.
+#   - La base DB_EMPLEADOS (crear esquema, instalar, configuración inicial): la
+#     instala el DBA ANTES que la aplicación (docs/despliegue-bd.md).
+#   - Editar .env con DB_EMPLEADOS_* (y RRHH_ORACLE_* para sincronizar el padrón).
+#   - Cargar la IP del reloj en la página Configuración › Reloj y servicio.
 set -euo pipefail
 
 USUARIO=rs956
@@ -62,18 +62,18 @@ como_usuario npm --prefix "$DIR" ci --omit=dev
 # --- §3 Configuración -------------------------------------------------------
 if [[ ! -f "$DIR/.env" ]]; then
   como_usuario cp "$DIR/.env.example" "$DIR/.env"
-  die ".env creado desde la plantilla. Editarlo (FICHADAS_HOST=<ip-del-reloj>, FICHADAS_PADRON, FICHADAS_ROSTER_CONFIG; ver §3) y re-ejecutar este script."
+  die ".env creado desde la plantilla. Editarlo (DB_EMPLEADOS_* de la base propia; RRHH_ORACLE_* del padrón; ver §3) y re-ejecutar este script."
 fi
-grep -Eq '^FICHADAS_HOST=.+' "$DIR/.env" || die "falta FICHADAS_HOST en .env (IP del reloj, obligatorio)"
-log ".env presente (verificar que FICHADAS_HOST apunte al reloj real)"
-
-como_usuario mkdir -p "$DIR/logs" "$DIR/data/presentismo/fichadas"
-
-if [[ ! -f "$DIR/data/presentismo/padron.json" ]]; then
-  warn "falta data/presentismo/padron.json (snapshot del padrón). Generarlo con:"
-  warn "  sudo -u $USUARIO env \"PATH=\$PATH\" npm run presentismo -- sincronizar-padron"
-  warn "(requiere RRHH_ORACLE_* en .env) o copiarlo desde otra máquina. El servicio arranca igual."
+for v in DB_EMPLEADOS_USER DB_EMPLEADOS_PASSWORD DB_EMPLEADOS_CONNECT_STRING; do
+  grep -Eq "^$v=.+" "$DIR/.env" || die "falta $v en .env (conexión a la base DB_EMPLEADOS, ver docs/despliegue-bd.md)"
+done
+log ".env presente con DB_EMPLEADOS_* (la base debe estar instalada antes: docs/despliegue-bd.md)"
+if grep -Eq '^(FICHADAS_HOST|PRESENTISMO_REPO_DIR|PRESENTISMO_PERSISTENCIA)=' "$DIR/.env"; then
+  warn ".env tiene variables retiradas en la feature 044 (FICHADAS_HOST, PRESENTISMO_REPO_DIR, PRESENTISMO_PERSISTENCIA…):"
+  warn "  ya no se usan; quitarlas y editar la IP del reloj desde la página Configuración."
 fi
+
+como_usuario mkdir -p "$DIR/logs"
 
 # --- §8.1 Build del frontend ------------------------------------------------
 if [[ $SIN_WEB -eq 0 ]]; then

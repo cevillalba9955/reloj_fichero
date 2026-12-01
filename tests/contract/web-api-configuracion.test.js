@@ -1,8 +1,11 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer as createHttpServer } from 'node:http';
-import { readFileSync } from 'node:fs';
 import { crearEntornoConfiguracion } from '../helpers/configuracion-entorno.js';
+import { omitirSinBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // feature 044 (US4): las escrituras de Configuración exigen el token del documento (?token=).
 // `conToken` lee el token vigente con el GET del documento y arma la URL de la escritura.
@@ -22,7 +25,7 @@ async function conToken(e, path, headers = undefined) {
 
 // --- Reloj y servicio (US1) -------------------------------------------------
 
-test('GET /api/configuracion/reloj → 200 con los valores actuales', async () => {
+test('GET /api/configuracion/reloj → 200 con los valores actuales', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(`${e.base}/api/configuracion/reloj`);
@@ -32,11 +35,11 @@ test('GET /api/configuracion/reloj → 200 con los valores actuales', async () =
     assert.equal(body.port, 5005);
     assert.ok('timeoutMs' in body && 'resumenPeriodo' in body);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/reloj — guardado válido → 200 y persiste en .env', async () => {
+test('PUT /api/configuracion/reloj — guardado válido → 200 y persiste en la base', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/reloj'), {
@@ -53,15 +56,16 @@ test('PUT /api/configuracion/reloj — guardado válido → 200 y persiste en .e
     assert.equal(releido.host, '10.0.0.9');
     assert.equal(releido.port, 6000);
 
-    const contenidoEnv = readFileSync(e.rutaEnv, 'utf8');
-    assert.match(contenidoEnv, /FICHADAS_HOST=10\.0\.0\.9/);
-    assert.match(contenidoEnv, /# \.env de prueba/, 'preserva comentarios existentes');
+    const guardado = await e.leerDocumento('servicio');
+    assert.equal(guardado.host, '10.0.0.9', 'quedó en TM_CONFIGURACION (documento servicio)');
+    assert.equal(guardado.port, 6000);
+    assert.equal(guardado.timeoutMs, 5000, 'lo que no se tocó conserva su valor');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/reloj — puerto fuera de rango → 400 y no persiste nada', async () => {
+test('PUT /api/configuracion/reloj — puerto fuera de rango → 400 y no persiste nada', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/reloj'), {
@@ -76,13 +80,13 @@ test('PUT /api/configuracion/reloj — puerto fuera de rango → 400 y no persis
     assert.equal(releido.host, '10.0.0.5', 'FICHADAS_HOST tampoco se persistió (rechazo atómico)');
     assert.equal(releido.port, 5005);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // --- feature 044 (US4): token por documento ---------------------------------
 
-test('GET de cada documento de Configuración devuelve un token', async () => {
+test('GET de cada documento de Configuración devuelve un token', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     for (const ruta of ['/api/configuracion/reloj', '/api/configuracion/motivos-ausencia', '/api/configuracion/categorias']) {
@@ -91,11 +95,11 @@ test('GET de cada documento de Configuración devuelve un token', async () => {
       assert.ok(body.token.length > 0);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/reloj sin ?token= → 412 TOKEN_REQUERIDO y no persiste', async () => {
+test('PUT /api/configuracion/reloj sin ?token= → 412 TOKEN_REQUERIDO y no persiste', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(`${e.base}/api/configuracion/reloj`, {
@@ -107,11 +111,11 @@ test('PUT /api/configuracion/reloj sin ?token= → 412 TOKEN_REQUERIDO y no pers
     assert.equal((await res.json()).error.codigo, 'TOKEN_REQUERIDO');
     assert.equal((await (await fetch(`${e.base}/api/configuracion/reloj`)).json()).host, '10.0.0.5');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('dos pestañas: la segunda escritura con el token viejo → 409 y se conserva lo de la primera', async () => {
+test('dos pestañas: la segunda escritura con el token viejo → 409 y se conserva lo de la primera', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const { token: viejo } = await (await fetch(`${e.base}/api/configuracion/motivos-ausencia`)).json();
@@ -135,11 +139,11 @@ test('dos pestañas: la segunda escritura con el token viejo → 409 y se conser
     const { motivos } = await (await fetch(`${e.base}/api/configuracion/motivos-ausencia`)).json();
     assert.equal(motivos.find((m) => m.id === 'sin_aviso').etiqueta, 'Primera pestaña');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('categorías: escritura con token viejo → 409; sin token → 412', async () => {
+test('categorías: escritura con token viejo → 409; sin token → 412', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const { token: viejo } = await (await fetch(`${e.base}/api/configuracion/categorias`)).json();
@@ -162,11 +166,11 @@ test('categorías: escritura con token viejo → 409; sin token → 412', async 
     });
     assert.equal(sinToken.status, 412);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/reloj con controlPort → 400 CONFIGURACION_INVALIDA (campo desconocido)', async () => {
+test('PUT /api/configuracion/reloj con controlPort → 400 CONFIGURACION_INVALIDA (campo desconocido)', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/reloj'), {
@@ -180,7 +184,7 @@ test('PUT /api/configuracion/reloj con controlPort → 400 CONFIGURACION_INVALID
     assert.match(error.mensaje, /campo desconocido/);
     assert.ok(!('controlPort' in (await (await fetch(`${e.base}/api/configuracion/reloj`)).json())));
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -196,7 +200,7 @@ const MODALIDAD_QUINCENAL = {
   ventanaCierre: ['10:00', '23:59'],
 };
 
-test('GET /api/configuracion/categorias → 200 con modalidades/categorias/esquemaSemanal', async () => {
+test('GET /api/configuracion/categorias → 200 con modalidades/categorias/esquemaSemanal', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const body = await (await fetch(`${e.base}/api/configuracion/categorias`)).json();
@@ -204,11 +208,11 @@ test('GET /api/configuracion/categorias → 200 con modalidades/categorias/esque
     assert.equal(body.categorias.ADMIN.modalidad, 'mensual');
     assert.deepEqual(body.esquemaSemanal, ['lunes', 'martes', 'miercoles', 'jueves', 'viernes']);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/categorias/esquema-semanal — válido → 200; vacío → 400', async () => {
+test('PUT /api/configuracion/categorias/esquema-semanal — válido → 200; vacío → 400', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const ok = await fetch(await conToken(e, '/api/configuracion/categorias/esquema-semanal'), {
@@ -226,11 +230,11 @@ test('PUT /api/configuracion/categorias/esquema-semanal — válido → 200; vac
     assert.equal(invalido.status, 400);
     assert.equal((await invalido.json()).error.codigo, 'CONFIGURACION_INVALIDA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/configuracion/categorias/modalidades — alta → 201, disponible para asignar', async () => {
+test('POST /api/configuracion/categorias/modalidades — alta → 201, disponible para asignar', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/categorias/modalidades'), {
@@ -243,11 +247,11 @@ test('POST /api/configuracion/categorias/modalidades — alta → 201, disponibl
     const categorias = await (await fetch(`${e.base}/api/configuracion/categorias`)).json();
     assert.ok(categorias.modalidades.quincenal_operarios);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('DELETE /api/configuracion/categorias/modalidades/:nombre — en uso → 409 con las categorías', async () => {
+test('DELETE /api/configuracion/categorias/modalidades/:nombre — en uso → 409 con las categorías', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/categorias/modalidades/mensual'), { method: 'DELETE' });
@@ -256,11 +260,11 @@ test('DELETE /api/configuracion/categorias/modalidades/:nombre — en uso → 40
     assert.equal(body.error.codigo, 'MODALIDAD_EN_USO');
     assert.match(body.error.mensaje, /ADMIN/);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('DELETE /api/configuracion/categorias/modalidades/:nombre — sin uso → 200', async () => {
+test('DELETE /api/configuracion/categorias/modalidades/:nombre — sin uso → 200', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     await fetch(await conToken(e, '/api/configuracion/categorias/modalidades'), {
@@ -276,11 +280,11 @@ test('DELETE /api/configuracion/categorias/modalidades/:nombre — sin uso → 2
     assert.equal(body.eliminada, true);
     assert.equal(typeof body.token, 'string', 'trae el token nuevo del documento');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/configuracion/categorias/categorias — código duplicado → 400; modalidad inexistente → 400', async () => {
+test('POST /api/configuracion/categorias/categorias — código duplicado → 400; modalidad inexistente → 400', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const duplicado = await fetch(await conToken(e, '/api/configuracion/categorias/categorias'), {
@@ -299,11 +303,11 @@ test('POST /api/configuracion/categorias/categorias — código duplicado → 40
     assert.equal(sinModalidad.status, 400);
     assert.equal((await sinModalidad.json()).error.codigo, 'MODALIDAD_INEXISTENTE');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/categorias/categorias/:codigo — reasigna la modalidad', async () => {
+test('PUT /api/configuracion/categorias/categorias/:codigo — reasigna la modalidad', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     await fetch(await conToken(e, '/api/configuracion/categorias/modalidades'), {
@@ -320,11 +324,11 @@ test('PUT /api/configuracion/categorias/categorias/:codigo — reasigna la modal
     const categorias = await (await fetch(`${e.base}/api/configuracion/categorias`)).json();
     assert.equal(categorias.categorias.ADMIN.modalidad, 'quincenal_operarios');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('DELETE /api/configuracion/categorias/categorias/:codigo — no se ofrece (FR-012a) → 405', async () => {
+test('DELETE /api/configuracion/categorias/categorias/:codigo — no se ofrece (FR-012a) → 405', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/categorias/categorias/ADMIN'), { method: 'DELETE' });
@@ -333,11 +337,11 @@ test('DELETE /api/configuracion/categorias/categorias/:codigo — no se ofrece (
     const categorias = await (await fetch(`${e.base}/api/configuracion/categorias`)).json();
     assert.ok(categorias.categorias.ADMIN, 'la categoría sigue existiendo, intacta');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/categorias/categorias/:codigo — código inexistente → 404', async () => {
+test('PUT /api/configuracion/categorias/categorias/:codigo — código inexistente → 404', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/categorias/categorias/NOEXISTE'), {
@@ -348,11 +352,11 @@ test('PUT /api/configuracion/categorias/categorias/:codigo — código inexisten
     assert.equal(res.status, 404);
     assert.equal((await res.json()).error.codigo, 'CATEGORIA_NO_ENCONTRADA');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/configuracion/reloj/probar-conexion — proxea al control-API y devuelve { ok }', async () => {
+test('POST /api/configuracion/reloj/probar-conexion — proxea al control-API y devuelve { ok }', { skip: omitirSinBase }, async () => {
   const control = createHttpServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/probar-conexion') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -375,14 +379,14 @@ test('POST /api/configuracion/reloj/probar-conexion — proxea al control-API y 
       assert.equal(res.status, 200);
       assert.deepEqual(await res.json(), { ok: true });
     } finally {
-      e.close();
+      await e.close();
     }
   } finally {
     control.close();
   }
 });
 
-test('POST /api/configuracion/reloj/probar-conexion — control-API no disponible → 502', async () => {
+test('POST /api/configuracion/reloj/probar-conexion — control-API no disponible → 502', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion({
     envExtra: { FICHADAS_CONTROL_URL: 'http://127.0.0.1:1' }, // nada escuchando
   });
@@ -395,11 +399,11 @@ test('POST /api/configuracion/reloj/probar-conexion — control-API no disponibl
     assert.equal(res.status, 502);
     assert.equal((await res.json()).error.codigo, 'SERVICIO_FICHADAS_NO_DISPONIBLE');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/reloj — guarda el resto de los parámetros operativos (US4)', async () => {
+test('PUT /api/configuracion/reloj — guarda el resto de los parámetros operativos (US4)', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/reloj'), {
@@ -428,11 +432,11 @@ test('PUT /api/configuracion/reloj — guarda el resto de los parámetros operat
     // host/port no se tocaron por este guardado
     assert.equal(body.host, '10.0.0.5');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/reloj — un campo inválido no persiste ningún campo del body (US4, FR-004)', async () => {
+test('PUT /api/configuracion/reloj — un campo inválido no persiste ningún campo del body (US4, FR-004)', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/reloj'), {
@@ -445,13 +449,13 @@ test('PUT /api/configuracion/reloj — un campo inválido no persiste ningún ca
     const releido = await (await fetch(`${e.base}/api/configuracion/reloj`)).json();
     assert.equal(releido.timeoutMs, 5000, 'timeoutMs tampoco se persistió (rechazo atómico)');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // --- Motivos de ausencia (US2) ----------------------------------------------
 
-test('GET /api/configuracion/motivos-ausencia → 200 con el catálogo completo (incluye inactivos)', async () => {
+test('GET /api/configuracion/motivos-ausencia → 200 con el catálogo completo (incluye inactivos)', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion({
     motivos: {
       motivos: [
@@ -465,11 +469,11 @@ test('GET /api/configuracion/motivos-ausencia → 200 con el catálogo completo 
     assert.equal(body.motivos.length, 2);
     assert.ok(body.motivos.some((m) => m.id === 'viejo' && m.activo === false));
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/configuracion/motivos-ausencia — alta → 201, aparece en el catálogo', async () => {
+test('POST /api/configuracion/motivos-ausencia — alta → 201, aparece en el catálogo', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/motivos-ausencia'), {
@@ -483,11 +487,11 @@ test('POST /api/configuracion/motivos-ausencia — alta → 201, aparece en el c
     const catalogo = await (await fetch(`${e.base}/api/configuracion/motivos-ausencia`)).json();
     assert.ok(catalogo.motivos.some((m) => m.id === 'mudanza'));
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/configuracion/motivos-ausencia — id duplicado → 400 MOTIVO_DUPLICADO', async () => {
+test('POST /api/configuracion/motivos-ausencia — id duplicado → 400 MOTIVO_DUPLICADO', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/motivos-ausencia'), {
@@ -498,11 +502,11 @@ test('POST /api/configuracion/motivos-ausencia — id duplicado → 400 MOTIVO_D
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'MOTIVO_DUPLICADO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/motivos-ausencia/:id — edita etiqueta/tipoPago sin cambiar el id', async () => {
+test('PUT /api/configuracion/motivos-ausencia/:id — edita etiqueta/tipoPago sin cambiar el id', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/motivos-ausencia/sin_aviso'), {
@@ -516,11 +520,11 @@ test('PUT /api/configuracion/motivos-ausencia/:id — edita etiqueta/tipoPago si
     assert.equal(body.etiqueta, 'Sin aviso previo');
     assert.equal(body.tipoPago, 'Paga');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/motivos-ausencia/:id — activo:false desactiva (FR-009)', async () => {
+test('PUT /api/configuracion/motivos-ausencia/:id — activo:false desactiva (FR-009)', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     await fetch(await conToken(e, '/api/configuracion/motivos-ausencia/sin_aviso'), {
@@ -534,11 +538,11 @@ test('PUT /api/configuracion/motivos-ausencia/:id — activo:false desactiva (FR
     const completo = await (await fetch(`${e.base}/api/configuracion/motivos-ausencia`)).json();
     assert.ok(completo.motivos.some((m) => m.id === 'sin_aviso'), 'sigue existiendo en el catálogo completo');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('PUT /api/configuracion/motivos-ausencia/:id — id inexistente → 404', async () => {
+test('PUT /api/configuracion/motivos-ausencia/:id — id inexistente → 404', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(await conToken(e, '/api/configuracion/motivos-ausencia/no_existe'), {
@@ -549,11 +553,11 @@ test('PUT /api/configuracion/motivos-ausencia/:id — id inexistente → 404', a
     assert.equal(res.status, 404);
     assert.equal((await res.json()).error.codigo, 'MOTIVO_NO_ENCONTRADO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('POST /api/configuracion/reloj/probar-conexion — body inválido → 400', async () => {
+test('POST /api/configuracion/reloj/probar-conexion — body inválido → 400', { skip: omitirSinBase }, async () => {
   const e = await crearEntornoConfiguracion();
   try {
     const res = await fetch(`${e.base}/api/configuracion/reloj/probar-conexion`, {
@@ -564,6 +568,6 @@ test('POST /api/configuracion/reloj/probar-conexion — body inválido → 400',
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.codigo, 'CONFIGURACION_INVALIDA');
   } finally {
-    e.close();
+    await e.close();
   }
 });

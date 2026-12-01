@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,8 +9,7 @@ import { createFichadasMemoryStore } from '../../src/store/fichadas-memory-store
 import { Checkpoint } from '../../src/scheduling/checkpoint.js';
 import { startService } from '../../src/service/consulta-programada-service.js';
 import { createFichadasSink } from '../../src/cli/consulta-programada.js';
-import { cargarFichadasArchivadas } from '../../src/presentismo/adapters/file-fichadas-archive.js';
-import { createArchiveFichadasProvider } from '../../src/presentismo/adapters/archive-fichadas-provider.js';
+import { omitirSinBase, prepararBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
 import {
   buildHandshakeCommand,
   buildPendingCountCommand,
@@ -252,9 +251,13 @@ test('scheduler: consulta al reloj mientras el checkpoint esta abierto, acumula 
   });
 });
 
-test('scheduler: persiste las fichadas del ciclo en el archivo por período, legible por el consumidor (spec 005/US1)', async () => {
+// feature 044 (US6): los dos tests que persisten fichadas corren contra la base de pruebas
+// (npm run test:db); sin base se saltean. El resto no usa almacenamiento.
+after(cerrarBasePruebas);
+
+test('scheduler: persiste las fichadas del ciclo en la base por período, legibles por el consumidor (spec 005/US1)', { skip: omitirSinBase }, async () => {
   await withTempLogDir(async (logDir) => {
-    const repoDir = mkdtempSync(join(tmpdir(), 'rs596-fichadas-'));
+    const persistencia = await prepararBase();
     const registros = [
       construirFichadaBuffer({ legajo: 1, year: 2026, month: 7, day: 7, hour: 7, minute: 0 }),
       construirFichadaBuffer({ legajo: 2, year: 2026, month: 7, day: 7, hour: 7, minute: 1 }),
@@ -273,36 +276,34 @@ test('scheduler: persiste las fichadas del ciclo en el archivo por período, leg
       logDir,
       now,
       timeoutMs: 2000,
-      persistirFichadas: createFichadasSink({ repoDir, now }),
+      persistirFichadas: createFichadasSink({ persistencia, now }),
     });
 
     try {
       await scheduler.tick();
       assert.equal(scheduler.getUltimoCiclo().resultado, 'success');
 
-      // El consumidor (archive-fichadas-provider) lee lo que el servicio escribió,
-      // en forma de dominio y sin rawHex.
-      const provider = createArchiveFichadasProvider({ repoDir });
+      // El consumidor (FichadasProvider) lee lo que el servicio escribió, en forma de dominio y sin rawHex.
+      const provider = persistencia.fichadasProvider;
       const f1 = await provider.obtenerFichadasDelMes(1, '202607');
       const f2 = await provider.obtenerFichadasDelMes(2, '202607');
       assert.equal(f1.length, 1);
       assert.equal(f2.length, 1);
       assert.ok([...f1, ...f2].every((f) => f.rawHex === undefined), 'el dominio no ve rawHex');
 
-      // El archivo durable SÍ guarda rawHex (trazabilidad técnica).
-      const guardadas = cargarFichadasArchivadas({ repoDir, periodo: '202607' });
+      // La base SÍ guarda rawHex (trazabilidad técnica).
+      const guardadas = await persistencia.fichadasWriter.listarPeriodo('202607');
       assert.equal(guardadas.length, 2);
       assert.ok(guardadas.every((f) => typeof f.rawHex === 'string'));
     } finally {
-      rmSync(repoDir, { recursive: true, force: true });
       server.close();
     }
   });
 });
 
-test('scheduler: un fallo de persistencia registra el ciclo como error y se reintenta sin perder fichadas (spec 005/FR-004)', async () => {
+test('scheduler: un fallo de persistencia registra el ciclo como error y se reintenta sin perder fichadas (spec 005/FR-004)', { skip: omitirSinBase }, async () => {
   await withTempLogDir(async (logDir) => {
-    const repoDir = mkdtempSync(join(tmpdir(), 'rs596-fichadas-'));
+    const persistencia = await prepararBase();
     const registros = [construirFichadaBuffer({ legajo: 1, year: 2026, month: 7, day: 7, hour: 7, minute: 0 })];
     const server = await startSchedulerMockServerConRegistros(() => registros);
     const { port } = server.address();
@@ -310,12 +311,12 @@ test('scheduler: un fallo de persistencia registra el ciclo como error y se rein
     const store = createFichadasMemoryStore();
     const checkpoint = new Checkpoint({ id: 'entrada', horaEsperada: '07:00', duracionMinutos: 30 });
 
-    const realSink = createFichadasSink({ repoDir, now });
+    const realSink = createFichadasSink({ persistencia, now });
     let fallar = true;
     const persistirFichadas = (fichadas) => {
       if (fallar) {
         fallar = false;
-        throw new Error('disco no disponible (simulado)');
+        throw new Error('base no disponible (simulado)');
       }
       return realSink(fichadas);
     };
@@ -334,14 +335,13 @@ test('scheduler: un fallo de persistencia registra el ciclo como error y se rein
       // Tick 1: la persistencia falla → ciclo error, nada persistido.
       await scheduler.tick();
       assert.equal(scheduler.getUltimoCiclo().resultado, 'error');
-      assert.equal(cargarFichadasArchivadas({ repoDir, periodo: '202607' }).length, 0);
+      assert.equal((await persistencia.fichadasWriter.listarPeriodo('202607')).length, 0);
 
       // Tick 2: el reloj re-reporta la misma fichada; se persiste (dedup por rawHex).
       await scheduler.tick();
       assert.equal(scheduler.getUltimoCiclo().resultado, 'success');
-      assert.equal(cargarFichadasArchivadas({ repoDir, periodo: '202607' }).length, 1);
+      assert.equal((await persistencia.fichadasWriter.listarPeriodo('202607')).length, 1);
     } finally {
-      rmSync(repoDir, { recursive: true, force: true });
       server.close();
     }
   });

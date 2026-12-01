@@ -1,11 +1,14 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   crearEntornoFichadasHoy,
   fechaDelMes,
 } from '../helpers/fichadas-hoy-entorno.js';
+import { omitirSinBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // T006 (feature 011, US1) — Integración: escenarios 1.2-1.5 del spec (ausencia
 // por día laborable sin fichadas, 2 llegadas tarde, corrección prevalece en
@@ -47,7 +50,7 @@ function postJson(base, path, payload) {
   });
 }
 
-test('US1: ausencia por día laborable sin fichadas y 2 llegadas tarde', async () => {
+test('US1: ausencia por día laborable sin fichadas y 2 llegadas tarde', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const v = await (await fetch(`${e.base}/api/resumen-periodo`)).json();
@@ -64,11 +67,11 @@ test('US1: ausencia por día laborable sin fichadas y 2 llegadas tarde', async (
     const diaAusencia = detalleBruno.dias.find((d) => d.fecha === FECHA_AUSENCIA);
     assert.equal(diaAusencia.estado, 'Sin fichadas');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US1: la corrección de entrada prevalece — anula la llegada tarde y suma a correcciones', async () => {
+test('US1: la corrección de entrada prevalece — anula la llegada tarde y suma a correcciones', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     await postJson(e.base, '/api/fichadas-hoy/correcciones', {
@@ -80,11 +83,11 @@ test('US1: la corrección de entrada prevalece — anula la llegada tarde y suma
     assert.equal(carla.llegadasTarde, 1, 'una de las dos tardes quedó corregida a horario válido');
     assert.equal(carla.correcciones, 1);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US1: coherencia fila↔detalle (SC-002) — la suma del detalle coincide con la fila', async () => {
+test('US1: coherencia fila↔detalle (SC-002) — la suma del detalle coincide con la fila', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const resumen = await (await fetch(`${e.base}/api/resumen-periodo`)).json();
@@ -96,30 +99,36 @@ test('US1: coherencia fila↔detalle (SC-002) — la suma del detalle coincide c
     assert.equal(detalle.dias.filter((d) => d.llegadaTarde).length, fila.llegadasTarde);
     assert.equal(detalle.dias.filter((d) => d.corregida).length, fila.correcciones);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US1: solo lectura — los GET no alteran el archivo del período (SC-005)', async () => {
+test('US1: solo lectura — los GET no alteran el período en la base (SC-005)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
-    const archivo = join(e.repoDir, `P${e.periodo}`, 'calendario.json');
-    const antes = readFileSync(archivo, 'utf8');
+    const foto = async () => JSON.stringify([
+      await e.persistencia.repo.cargarCalendario(e.periodo),
+      await e.estadoPeriodo(),
+      (await e.persistencia.pool.ejecutar((c) => c.execute(
+        "SELECT TO_CHAR(updated_at, 'YYYY-MM-DD HH24:MI:SS.FF6') FROM tm_periodos WHERE periodo = :p", { p: e.periodo },
+      ))).rows,
+    ]);
+    const antes = await foto();
 
     await fetch(`${e.base}/api/resumen-periodo`);
     await fetch(`${e.base}/api/resumen-periodo/1`);
 
-    const despues = readFileSync(archivo, 'utf8');
-    assert.equal(despues, antes, 'ningún GET de esta pantalla escribe en el archivo del período');
+    const despues = await foto();
+    assert.equal(despues, antes, 'ningún GET de esta pantalla escribe en el período (ni siquiera cambia su token)');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // T025 (Polish, SC-004) — 500 legajos → GET /api/resumen-periodo responde en
 // <10s. Padrón sintético; sin fichadas cargadas (peor caso razonable: cada
 // legajo recalcula su período completo desde cero).
-test('rendimiento: 500 legajos responden en menos de 10s (SC-004)', async () => {
+test('rendimiento: 500 legajos responden en menos de 10s (SC-004)', { skip: omitirSinBase }, async () => {
   const padronGrande = Array.from({ length: 500 }, (_, i) => ({
     legajo: 1000 + i,
     categoria: 'ADMIN',
@@ -135,6 +144,6 @@ test('rendimiento: 500 legajos responden en menos de 10s (SC-004)', async () => 
     assert.equal(v.filas.length, 500);
     assert.ok(transcurrido < 10_000, `tardó ${transcurrido}ms, se esperaba <10000ms (SC-004)`);
   } finally {
-    e.close();
+    await e.close();
   }
 });

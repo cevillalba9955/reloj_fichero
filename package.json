@@ -1,6 +1,6 @@
 {
   "name": "rs596-consulta-fichadas",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Script CLI para consultar fichadas pendientes del reloj biometrico Prosoft RS596 via su protocolo TCP propietario.",
   "type": "module",
@@ -13,6 +13,7 @@
     "presentismo": "node --env-file-if-exists=.env src/cli/calcular-presentismo.js",
     "web": "node --env-file-if-exists=.env src/web/server.js",
     "test": "node --test",
+    "test:db": "node --env-file=.env.db-pruebas --test --test-concurrency=1",
     "smoke:oracle": "node --env-file-if-exists=.env scripts/smoke-oracle-roster.js",
     "db:crear-esquema": "node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/desplegar-db.js --crear-esquema",
     "db:desplegar": "node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/desplegar-db.js",
@@ -23,8 +24,7 @@
     "db:probar": "node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/probar-pkg-presentismo.js && node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/probar-pkg-fichadas.js && node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/probar-pkg-padron.js && node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/probar-pkg-vacaciones.js && node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/probar-pkg-configuracion.js && node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/probar-migracion.js",
     "db:sembrar": "node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/sembrar-configuracion.js",
     "db:migrar-archivos": "node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/migrar-archivos-a-oracle.js",
-    "db:verificar-migracion": "node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/verificar-migracion.js",
-    "db:comparar-resultados": "node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/comparar-resultados.js"
+    "db:verificar-migracion": "node --env-file-if-exists=.env --import ./scripts/_conexion.js scripts/verificar-migracion.js"
   },
   "dependencies": {
     "oracledb": "^6.5.1"

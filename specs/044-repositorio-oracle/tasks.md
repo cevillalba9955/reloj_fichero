@@ -224,14 +224,14 @@ description: "Tareas de la feature 044 — Repositorio Oracle (persistencia tota
 
 > **Precondición (no es una tarea de código)**: la migración de producción se hizo y verificó (`db:verificar-migracion` sin diferencias), con el snapshot a mano. Sin eso, **no empezar esta fase**.
 
-- [ ] T092 [US6] Eliminar `PRESENTISMO_PERSISTENCIA`: la fábrica `src/db/fabrica-persistencia.js`, `src/web/wiring.js` y `src/cli/*.js` usan siempre Oracle
-- [ ] T093 [US6] Borrar los adaptadores de archivo `src/presentismo/adapters/file-presentismo-repository.js`, `file-vacaciones-repository.js`, `file-fichadas-archive.js`, `archive-fichadas-provider.js`, `file-padron-category-provider.js`, `src/roster/local-file-active-employees-provider.js` y `src/config/env-file.js`; quitar `loadXConfig`/`saveXConfig` de archivo de `categorias-config.js`, `motivos-ausencia-config.js`, `vacaciones-config.js`, `roles-config.js` (se conservan los `parse*`); `in-memory-presentismo-repository.js` queda solo para tests
-- [ ] T094 [US6] Actualizar o eliminar los tests que cubrían los adaptadores de archivo (`tests/unit/file-*`, el caso `archivo` del contrato `tests/contract/presentismo-ports.contract.test.js` y de `tests/unit/fabrica-persistencia.test.js`) y comprobar que `node --test` y `vitest` siguen en verde
-- [ ] T095 [P] [US6] Actualizar `docs/presentismo.md` (informe de cierre y almacenamiento en la base) y `docs/despliegue-linux.md` (§8 y despliegue: Oracle, orden base→aplicación, variables `DB_EMPLEADOS_*`)
-- [ ] T096 [P] [US6] Actualizar `.env.example` (agregar `DB_EMPLEADOS_*`; quitar las variables retiradas de `contracts/env.md`) y `config/*.example.json` (se conservan solo como semilla, con comentario en `db/README.md`)
-- [ ] T097 [P] [US6] Actualizar `deploy/*.service`, `deploy/instalar.sh` y `deploy/actualizar.sh` para las variables nuevas y el orden de despliegue
-- [ ] T098 [US6] Subir la versión a `2.0.0` en `package.json` y `frontend/package.json`; completar el Sync Impact Report con los documentos corregidos; actualizar el estado del spec a `Implemented`
-- [ ] T099 [US6] Validar quickstart §9 (renombrar `data/` y `config/*.json` y recorrer web, servicio y CLI)
+- [X] T092 [US6] Eliminar `PRESENTISMO_PERSISTENCIA`: la fábrica `src/db/fabrica-persistencia.js`, `src/web/wiring.js` y `src/cli/*.js` usan siempre Oracle
+- [X] T093 [US6] Borrar los adaptadores de archivo `src/presentismo/adapters/file-presentismo-repository.js`, `file-vacaciones-repository.js`, `file-fichadas-archive.js`, `archive-fichadas-provider.js`, `file-padron-category-provider.js`, `src/roster/local-file-active-employees-provider.js` y `src/config/env-file.js`; quitar `loadXConfig`/`saveXConfig` de archivo de `categorias-config.js`, `motivos-ausencia-config.js`, `vacaciones-config.js`, `roles-config.js` (se conservan los `parse*`); `in-memory-presentismo-repository.js` queda solo para tests
+- [X] T094 [US6] Actualizar o eliminar los tests que cubrían los adaptadores de archivo (`tests/unit/file-*`, el caso `archivo` del contrato `tests/contract/presentismo-ports.contract.test.js` y de `tests/unit/fabrica-persistencia.test.js`) y comprobar que `node --test` y `vitest` siguen en verde
+- [X] T095 [P] [US6] Actualizar `docs/presentismo.md` (informe de cierre y almacenamiento en la base) y `docs/despliegue-linux.md` (§8 y despliegue: Oracle, orden base→aplicación, variables `DB_EMPLEADOS_*`)
+- [X] T096 [P] [US6] Actualizar `.env.example` (agregar `DB_EMPLEADOS_*`; quitar las variables retiradas de `contracts/env.md`) y `config/*.example.json` (se conservan solo como semilla, con comentario en `db/README.md`)
+- [X] T097 [P] [US6] Actualizar `deploy/*.service`, `deploy/instalar.sh` y `deploy/actualizar.sh` para las variables nuevas y el orden de despliegue
+- [X] T098 [US6] Subir la versión a `2.0.0` en `package.json` y `frontend/package.json`; completar el Sync Impact Report con los documentos corregidos; actualizar el estado del spec a `Implemented`
+- [X] T099 [US6] Validar quickstart §9 (renombrar `data/` y `config/*.json` y recorrer web, servicio y CLI)
 
 **Checkpoint**: sin archivos de estado; documentación al día.
 

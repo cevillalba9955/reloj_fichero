@@ -26,10 +26,11 @@ Templates requiring updates:
   - .specify/templates/spec-template.md ✅ no change needed (no persistence-specific references)
   - .specify/templates/tasks-template.md ✅ no change needed (no persistence-specific references)
   - .specify/templates/checklist-template.md ✅ no change needed (no persistence-specific references)
-Docs con referencias obsoletas (se corrigen al implementar la feature 044, no en esta enmienda):
-  - docs/presentismo.md (§ informe de cierre: "no se escribe nada en Oracle (Principio VI)")
-  - docs/despliegue-linux.md (§8: "opera solo sobre los archivos JSON locales del dominio")
-  - .env.example (PRESENTISMO_REPO_DIR y demás rutas de archivos)
+Docs con referencias obsoletas — CORREGIDOS en la feature 044 (US6, 2026-12-01):
+  - docs/presentismo.md ✅ (almacenamiento y configuración en DB_EMPLEADOS; informe de cierre en TM_INFORMES_CIERRE)
+  - docs/despliegue-linux.md ✅ (base primero, DB_EMPLEADOS_*, sin data/ ni config/ escribibles)
+  - .env.example ✅ (solo arranque y conexión; retiradas PRESENTISMO_REPO_DIR, *_CONFIG, FICHADAS_* editables)
+  - deploy/*.service, deploy/instalar.sh ✅ (ReadWritePaths solo logs/; exige DB_EMPLEADOS_*)
 Follow-up TODOs: none
 -->
 

@@ -20,22 +20,29 @@ puertos/adaptadores; ver [spec](../specs/004-dominio-presentismo/spec.md),
 - **Corrección manual** y **Pausa intermedia**: ajustes auditables de un
   responsable (autor, motivo obligatorio, reversibles).
 
-## Configuración
+## Configuración y almacenamiento
 
-Copiar `config/categorias.example.json` → `config/categorias.json` y ajustar
-modalidades y categorías (esquema en
-[contracts/categorias-config.schema.md](../specs/004-dominio-presentismo/contracts/categorias-config.schema.md)).
+Desde la feature 044 **todo el estado** (calendarios y reclasificaciones, correcciones, pausas,
+justificaciones, informes de cierre, fichadas, padrón por período y vacaciones) y **toda la
+configuración** (categorías y modalidades con el esquema semanal, motivos de ausencia,
+vacaciones, roles y parámetros del servicio) viven en la base Oracle propia **`DB_EMPLEADOS`**.
+Los archivos JSON de `data/` y `config/` ya no se leen ni se escriben.
 
-Variables de entorno (`.env`, ver `.env.example`):
+- Las categorías y modalidades se editan en la página **Configuración**; la configuración
+  inicial de una instalación nueva sale de `config/*.example.json` (`npm run db:sembrar`).
+  Esquema: [contracts/categorias-config.schema.md](../specs/004-dominio-presentismo/contracts/categorias-config.schema.md).
+- Instalación y actualización de la base: [despliegue-bd.md](despliegue-bd.md). Modelo de datos y
+  diagramas: [modelo-del-sistema.md](modelo-del-sistema.md).
+
+Variables de entorno (`.env`, ver `.env.example`): solo arranque y conexión.
 
 | Variable | Descripción | Default |
 |----------|-------------|---------|
-| `PRESENTISMO_CATEGORIAS_CONFIG` | Ruta de `categorias.json` | `./config/categorias.json` |
-| `PRESENTISMO_REPO_DIR` | Estado persistido (JSON) | `./data/presentismo` |
+| `DB_EMPLEADOS_USER` / `_PASSWORD` / `_CONNECT_STRING` | Base propia (lectura/escritura) | — |
 | `PRESENTISMO_LOG_DIR` | Logs NDJSON | `./logs` |
-| `RRHH_ORACLE_COLUMNA_CATEGORIA` | Columna de categoría en la vista del padrón | (definir en despliegue) |
+| `RRHH_ORACLE_*` | Padrón de RRHH (solo lectura, otras credenciales) | — |
 
-El acceso a Oracle reutiliza las variables `RRHH_ORACLE_*` de la feature 003
+El acceso al padrón de RRHH reutiliza las variables `RRHH_ORACLE_*` de la feature 003
 (solo lectura, credenciales solo por entorno — Constitución, Principio II).
 
 ## CLI
@@ -47,11 +54,11 @@ npm run presentismo -- <subcomando> [opciones]
 - `generar-calendario --periodo YYYYMM`
 - `reclasificar --periodo YYYYMM --fecha YYYY-MM-DD --clasificacion <Laborable|NoLaborable|Feriado> --autor <id>`
 - `calcular --periodo YYYYMM [--legajo N] [--formato json|tabla] [--detalle]` — sin `--legajo` calcula toda la plantilla activa del padrón Oracle.
-- `listar-padron [--formato tabla|json]` — legajos activos del padrón con su categoría y modalidad (marca las categorías no configuradas en `categorias.json`).
-- `sincronizar-padron [--padron-file PATH]` — consulta Oracle una vez y guarda el padrón como snapshot local; el resto de los comandos operan sobre él sin DB.
-- `importar-fichadas --periodo YYYYMM [--fichadas-dir ./output]` — consulta los exports de sesión (`fichadas-*.json`) del servicio de fichadas y registra las del período —deduplicadas por `rawHex`, con `rawHex`— en un archivo acumulativo por período (`<repo-dir>/fichadas/<periodo>.json`), del que `calcular` toma las fichadas.
+- `listar-padron [--formato tabla|json]` — legajos activos del padrón con su categoría y modalidad (marca las categorías no configuradas).
+- `sincronizar-padron` — consulta el padrón de RRHH una vez y lo guarda como snapshot del mes en curso en la base (`TM_PADRON`).
+- `importar-fichadas --periodo YYYYMM [--fichadas-dir ./output]` — lee los exports de sesión (`fichadas-*.json`) de `consultar-fichadas` y registra las del período en la base (`TM_FICHADAS`), deduplicadas por `rawHex`.
 
-Fuente del padrón: `--padron archivo|oracle` (default `archivo`, snapshot local). `archivo` no depende de la conexión a la DB; `oracle` consulta en vivo. Ver `PRESENTISMO_PADRON` / `PRESENTISMO_PADRON_FILE` en `.env.example`.
+Fuente del padrón: `--padron archivo|oracle` (default `archivo`: el snapshot del período guardado en la base; `oracle`: consulta en vivo al padrón de RRHH).
 - `correccion --periodo YYYYMM --legajo N --fecha YYYY-MM-DD (--horas HH:MM | --revertir) --autor <id> --motivo "<texto>"`
 - `pausa --periodo YYYYMM --legajo N --fecha YYYY-MM-DD (--desde HH:MM --hasta HH:MM | --revertir <id>) --autor <id> --motivo "<texto>"`
 
@@ -59,12 +66,9 @@ Precedencia de configuración: argumento CLI > variable de entorno > default.
 
 ## Limitaciones conocidas
 
-- **Fuente de fichadas en el CLI**: `calcular` lee las fichadas del archivo
-  acumulativo por período (`<repo-dir>/fichadas/<periodo>.json`), que se puebla con
-  `importar-fichadas` a partir de los exports de sesión del servicio de fichadas.
-  Flujo: correr el servicio (feature 002) → `importar-fichadas --periodo` → `calcular`.
-  Las fichadas sin fecha no se imputan a un período (se informan y omiten en la
-  importación).
+- **Fuente de fichadas**: `calcular` lee las fichadas de la base (`TM_FICHADAS`), que las
+  guarda el servicio de fichadas en cada ciclo (o `importar-fichadas` desde exports de sesión).
+  Las fichadas sin fecha no se imputan a un período (se informan y omiten en la importación).
 - **Categoría por período**: se asume estable dentro del período (spec,
   Clarifications); un cambio intra-período se resuelve manualmente.
 
@@ -119,13 +123,11 @@ el sistema emite y guarda dos informes por tramo:
 - **Detalle de asistencia**: por empleado, la asistencia día por día del tramo,
   con marcas de corrección/justificación y el subtotal de horas.
 
-En modo `MENSUAL` (`PRESENTISMO_RESUMEN_PERIODO`) se emite el tramo `Mes`; en
+En modo `MENSUAL` (Configuración › Reloj y servicio › granularidad del resumen) se emite el tramo `Mes`; en
 `QUINCENAL`, `Q1`, `Q2` y además `Mes` — el **informe de asistencia mensual
 unificado** (feature 021), que consolida las dos quincenas en el mes calendario
-completo. La copia se guarda en
-`<PRESENTISMO_REPO_DIR>/P<periodo>/informe-cierre.json` (un objeto por tramo);
-**no** se escribe nada en Oracle (Principio VI: el registro corporativo de
-liquidación es trabajo aparte).
+completo. La copia se guarda en la base (`TM_INFORMES_CIERRE`, una fila por tramo). El
+registro corporativo de liquidación (sistemas de la empresa) es trabajo aparte.
 
 - **Re-emisión a demanda**: `POST /api/calendarios/:periodo/informe-cierre`
   (`?tramo=Q1|Q2|Mes` en modo quincenal; `?tramo=Mes` u omitido en mensual) —

@@ -3,8 +3,8 @@ import { parseHoraMinuto } from '../presentismo/domain/tiempo.js';
 // feature 044 (US4, research.md R7) — Parámetros editables del servicio de fichadas: el documento
 // `servicio` de TM_CONFIGURACION (antes, claves FICHADAS_*/PRESENTISMO_RESUMEN_PERIODO del `.env`).
 // Módulo PURO (sin I/O): defaults, validación y precedencia. Lo usan la página Configuración (vía
-// el ConfigStore), el arranque del servicio (`consulta-programada.js`) y, mientras exista el modo
-// archivo, `env-file.js`.
+// el ConfigStore), el arranque del servicio (`consulta-programada.js`) y la migración de archivos
+// (para leer los parámetros de un `.env` viejo).
 //
 // `controlPort` NO está acá: es un puerto de proceso (excepción de arranque, FR-004) y queda en el
 // entorno (FICHADAS_CONTROL_PORT).
@@ -32,7 +32,7 @@ function validarEntero(campo, valor, { min = -Infinity, max = Infinity } = {}) {
 const RESUMEN_PERIODO_VALORES = new Set(['MENSUAL', 'QUINCENAL']);
 
 // Cada campo: `default`, `variableLegada` (la variable de entorno que lo fijaba antes; se usa para
-// avisar si sigue definida y difiere, y por el modo archivo) y `validar` (lanza si es inválido).
+// avisar si sigue definida y difiere, y para migrar un `.env` viejo) y `validar` (lanza si es inválido).
 export const CAMPOS_SERVICIO = Object.freeze({
   host: {
     default: '',
@@ -170,7 +170,21 @@ export function resolverParametrosServicio({ cli = {}, base = null, env = {} } =
   return { parametros, avisos };
 }
 
-/** Variable de entorno legada de cada campo (para el modo archivo, que todavía guarda en `.env`). */
+/**
+ * Parámetros a partir de variables legadas (`{ FICHADAS_HOST: '…', … }`, p. ej. un `.env` viejo):
+ * cada campo toma su variable si está definida y no vacía, o su default. Sin validar (la migración
+ * guarda lo que había).
+ */
+export function parametrosDesdeVariables(variables = {}) {
+  const resultado = parametrosPorDefecto();
+  for (const campo of NOMBRES_CAMPOS_SERVICIO) {
+    const texto = variables[CAMPOS_SERVICIO[campo].variableLegada];
+    if (texto !== undefined && texto !== '') resultado[campo] = valorDesdeTexto(campo, texto);
+  }
+  return resultado;
+}
+
+/** Variable de entorno legada de cada campo. */
 export function variableLegadaDe(campo) {
   return CAMPOS_SERVICIO[campo]?.variableLegada ?? null;
 }

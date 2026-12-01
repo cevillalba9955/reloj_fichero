@@ -1,4 +1,3 @@
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 
 // Configuración de vacaciones (contracts/vacaciones-config.schema.md,
 // spec 015 FR-010/FR-011): fecha de incremento anual + escala de
@@ -90,28 +89,6 @@ export function editarEscalaAntiguedad(config, tramos) {
   return parseVacacionesConfig(raw);
 }
 
-// Escritura atómica (archivo temporal + rename), mismo criterio que
-// motivos-ausencia-config.js.
-export function saveVacacionesConfig(path, config) {
-  const contenido = `${JSON.stringify(serializarVacacionesConfig(config), null, 2)}\n`;
-  const rutaTmp = `${path}.tmp-${process.pid}-${Date.now()}`;
-  writeFileSync(rutaTmp, contenido, 'utf8');
-  renameSync(rutaTmp, path);
-}
-
-// Carga desde archivo JSON (fail-fast ante ausencia / JSON inválido).
-export function loadVacacionesConfig(path) {
-  let contenido;
-  try {
-    contenido = readFileSync(path, 'utf8');
-  } catch {
-    fail(`no se pudo leer el archivo de configuración "${path}"`);
-  }
-  let raw;
-  try {
-    raw = JSON.parse(contenido);
-  } catch {
-    fail(`el archivo "${path}" no es JSON válido`);
-  }
-  return parseVacacionesConfig(raw);
-}
+// feature 044 (US6): la lectura/escritura de archivo (load*/save*) se retiró; la configuración vive en
+// TM_CONFIGURACION (src/db/oracle-config-store.js) y estos módulos conservan solo parseo, validación
+// y edición pura.

@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,6 +7,10 @@ import {
   crearEntornoFichadasHoy,
   fechaDelMes,
 } from '../helpers/fichadas-hoy-entorno.js';
+import { omitirSinBase, cerrarBasePruebas } from '../helpers/base-pruebas.js';
+
+// feature 044 (US6): corre contra la base de pruebas (npm run test:db); sin base se saltea.
+after(cerrarBasePruebas);
 
 // T009 (feature 010, US1) — Integración: con fichadas ya cargadas en el archivo
 // del período actual, GET /api/fichadas-hoy refleja la situación de cada
@@ -41,7 +45,7 @@ function entorno(extra = {}) {
   });
 }
 
-test('US1: la lista del día refleja la situación de cada empleado esperado', async () => {
+test('US1: la lista del día refleja la situación de cada empleado esperado', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const res = await fetch(`${e.base}/api/fichadas-hoy?fecha=${FECHA}`);
@@ -71,11 +75,11 @@ test('US1: la lista del día refleja la situación de cada empleado esperado', a
     assert.equal(por.get(4).salida, '15:58');
     assert.equal(por.get(4).horasTrabajadas, 540, '9 h en minutos (formato de 004)');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US1: un Feriado no penaliza — Feriado cumplido, nunca AUSENTE (FR-013)', async () => {
+test('US1: un Feriado no penaliza — Feriado cumplido, nunca AUSENTE (FR-013)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const v = await (await fetch(`${e.base}/api/fichadas-hoy?fecha=${FERIADO}`)).json();
@@ -84,7 +88,7 @@ test('US1: un Feriado no penaliza — Feriado cumplido, nunca AUSENTE (FR-013)',
       assert.equal(fila.situacion, 'Feriado cumplido', `legajo ${fila.legajo}`);
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -98,7 +102,7 @@ function postJson(base, path, payload) {
 
 // T019 (US2) — la corrección persiste auditada y prevalece sobre fichadas
 // posteriores del mismo campo (spec, Historia 2 escenario 3 + edge case).
-test('US2: la corrección persiste con autor/motivo/valores y prevalece sobre una fichada real posterior', async () => {
+test('US2: la corrección persiste con autor/motivo/valores y prevalece sobre una fichada real posterior', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     // Legajo 3 entró 08:10 (TARDE, auto incompleto → total 0). Se corrige la
@@ -113,7 +117,7 @@ test('US2: la corrección persiste con autor/motivo/valores y prevalece sobre un
     assert.equal(fila.correccionVigente, true);
 
     // Auditoría (FR-005/SC-003): autor, motivo, fechaHora, valor anterior/nuevo.
-    const estado = JSON.parse(readFileSync(join(e.repoDir, `P${e.periodo}`, 'calendario.json'), 'utf8'));
+    const estado = await e.estadoPeriodo();
     const corr = estado.correcciones.find((c) => c.legajo === 3 && c.vigente);
     assert.equal(corr.autor, 'admin@utn');
     assert.equal(corr.motivo, 'error del reloj');
@@ -130,11 +134,11 @@ test('US2: la corrección persiste con autor/motivo/valores y prevalece sobre un
     assert.equal(fila3.entrada, '07:05', 'la corrección sigue prevaleciendo');
     assert.equal(fila3.correccionVigente, true);
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US2: dos correcciones sucesivas conservan el historial completo (edge case)', async () => {
+test('US2: dos correcciones sucesivas conservan el historial completo (edge case)', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     await postJson(e.base, '/api/fichadas-hoy/correcciones', {
@@ -145,19 +149,19 @@ test('US2: dos correcciones sucesivas conservan el historial completo (edge case
     });
     assert.equal(res.status, 200);
 
-    const estado = JSON.parse(readFileSync(join(e.repoDir, `P${e.periodo}`, 'calendario.json'), 'utf8'));
+    const estado = await e.estadoPeriodo();
     const deLegajo1 = estado.correcciones.filter((c) => c.legajo === 1 && c.fecha === FECHA);
     assert.equal(deLegajo1.length, 2, 'ambas altas quedan en el historial');
     assert.equal(deLegajo1.filter((c) => c.vigente).length, 1, 'una sola vigente');
     assert.equal(deLegajo1.find((c) => c.vigente).motivo, 'segundo ajuste');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // T031 (US3) — pausa descuenta dentro de la jornada efectiva; el retiro
 // anticipado marca la situación sin duplicar una salida real ya fichada.
-test('US3: la pausa descuenta horas solo dentro de la jornada efectiva', async () => {
+test('US3: la pausa descuenta horas solo dentro de la jornada efectiva', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     // Legajo 4: jornada completa 07:05–15:58 → efectiva 07:00–16:00 = 540 min.
@@ -176,7 +180,7 @@ test('US3: la pausa descuenta horas solo dentro de la jornada efectiva', async (
     assert.equal((await res2.json()).horasTrabajadas, 480, 'sin descuento adicional');
 
     // Auditoría (SC-003): ambas pausas con autor/motivo/fechaHora y tipo.
-    const estado = JSON.parse(readFileSync(join(e.repoDir, `P${e.periodo}`, 'calendario.json'), 'utf8'));
+    const estado = await e.estadoPeriodo();
     const deLegajo4 = estado.pausas.filter((p) => p.legajo === 4);
     assert.equal(deLegajo4.length, 2);
     for (const p of deLegajo4) {
@@ -186,11 +190,11 @@ test('US3: la pausa descuenta horas solo dentro de la jornada efectiva', async (
       assert.equal(p.tipo, 'intermedia');
     }
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US3: el retiro anticipado marca la situación y no duplica la salida real fichada', async () => {
+test('US3: el retiro anticipado marca la situación y no duplica la salida real fichada', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     // Legajo 4 ya fichó salida real 15:58. Se registra retiro 14:30 (edge case).
@@ -208,7 +212,7 @@ test('US3: el retiro anticipado marca la situación y no duplica la salida real 
     const v = await (await fetch(`${e.base}/api/fichadas-hoy?fecha=${FECHA}`)).json();
     assert.equal(v.empleados.find((f) => f.legajo === 4).situacion, 'RETIRO_ANTICIPADO');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
@@ -228,7 +232,7 @@ function controlConTick(tick) {
   });
 }
 
-test('US4: control caído → 502 y la vista existente no se corrompe', async () => {
+test('US4: control caído → 502 y la vista existente no se corrompe', { skip: omitirSinBase }, async () => {
   const cerrado = await controlConTick(async () => ({}));
   cerrado.close();
   const e = await entorno({ envExtra: { FICHADAS_CONTROL_URL: cerrado.url } });
@@ -242,11 +246,11 @@ test('US4: control caído → 502 y la vista existente no se corrompe', async ()
     const despues = await (await fetch(`${e.base}/api/fichadas-hoy?fecha=${FECHA}`)).json();
     assert.deepEqual(despues, antes, 'los datos previos siguen intactos (FR-010)');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US4: el control trae 2 fichadas nuevas → la vista devuelta ya las refleja', async () => {
+test('US4: el control trae 2 fichadas nuevas → la vista devuelta ya las refleja', { skip: omitirSinBase }, async () => {
   let entregar = null; // se fija tras crear el entorno
   const control = await controlConTick(async () => {
     // Emula el sink del scheduler: persiste en el archivo del período ANTES de
@@ -278,12 +282,12 @@ test('US4: el control trae 2 fichadas nuevas → la vista devuelta ya las reflej
     const fila1 = body.vista.empleados.find((f) => f.legajo === 1);
     assert.equal(fila1.entrada, '07:03');
   } finally {
-    e.close();
+    await e.close();
     control.close();
   }
 });
 
-test('US4: dos consultas en paralelo → single-flight (una ok, la otra omitida)', async () => {
+test('US4: dos consultas en paralelo → single-flight (una ok, la otra omitida)', { skip: omitirSinBase }, async () => {
   // Emula el single-flight del scheduler (consultaEnCurso de 002): el lock
   // vive en el proceso de fichadas, no en el web.
   let enCurso = false;
@@ -305,14 +309,14 @@ test('US4: dos consultas en paralelo → single-flight (una ok, la otra omitida)
     const resultados = [(await r1.json()).resultado, (await r2.json()).resultado].sort();
     assert.deepEqual(resultados, ['ok', 'omitido'], 'nunca dos sesiones concurrentes contra el reloj');
   } finally {
-    e.close();
+    await e.close();
     control.close();
   }
 });
 
 // T054 (Principio V) — los eventos NDJSON de alta cubren los campos nuevos
 // (campos corregidos, tipo de pausa) sin datos biométricos ni rawHex.
-test('auditoría NDJSON: correccion_alta y pausa_alta registran los campos nuevos sin datos sensibles', async () => {
+test('auditoría NDJSON: correccion_alta y pausa_alta registran los campos nuevos sin datos sensibles', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     await postJson(e.base, '/api/fichadas-hoy/correcciones', {
@@ -340,14 +344,14 @@ test('auditoría NDJSON: correccion_alta y pausa_alta registran los campos nuevo
     const serial = JSON.stringify(lineas);
     assert.ok(!/rawHex|template|huella/i.test(serial));
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // 013-reestructurar-data-periodos (US3, Principio V) — cerrar/reabrir un
 // período se loguea en NDJSON estructurado, con periodo/autor, sin datos
 // biométricos ni credenciales.
-test('auditoría NDJSON: periodo_cerrado y periodo_reabierto registran autor/período sin datos sensibles', async () => {
+test('auditoría NDJSON: periodo_cerrado y periodo_reabierto registran autor/período sin datos sensibles', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     await fetch(`${e.base}/api/calendarios/${e.periodo}/cerrar`, {
@@ -379,25 +383,25 @@ test('auditoría NDJSON: periodo_cerrado y periodo_reabierto registran autor/per
     const serial = JSON.stringify(lineas);
     assert.ok(!/rawHex|template|huella|password|connectString/i.test(serial));
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
-test('US1: la vista es de solo lectura — el GET no altera el estado persistido', async () => {
+test('US1: la vista es de solo lectura — el GET no altera el estado persistido', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const antes = await (await fetch(`${e.base}/api/fichadas-hoy?fecha=${FECHA}`)).json();
     const despues = await (await fetch(`${e.base}/api/fichadas-hoy?fecha=${FECHA}`)).json();
     assert.deepEqual(despues, antes, 'dos GET consecutivos devuelven lo mismo');
   } finally {
-    e.close();
+    await e.close();
   }
 });
 
 // T060 (US5, iteración 2) — Editar un día previo navegable: la corrección se
 // guarda y audita con la fecha del día corregido, igual que si fuera hoy
 // (quickstart.md, Escenario 5).
-test('US5: corregir un horario de un día previo persiste y audita con esa fecha', async () => {
+test('US5: corregir un horario de un día previo persiste y audita con esa fecha', { skip: omitirSinBase }, async () => {
   const e = await entorno();
   try {
     const res = await postJson(e.base, '/api/fichadas-hoy/correcciones', {
@@ -414,13 +418,13 @@ test('US5: corregir un horario de un día previo persiste y audita con esa fecha
     assert.ok(v.navegacion, 'la vista de un día previo incluye navegacion');
 
     // Auditoría: la corrección queda con la fecha del día corregido (no la de hoy).
-    const estado = JSON.parse(readFileSync(join(e.repoDir, `P${e.periodo}`, 'calendario.json'), 'utf8'));
+    const estado = await e.estadoPeriodo();
     const corr = estado.correcciones.find((c) => c.legajo === 3 && c.vigente);
     assert.equal(corr.fecha, FECHA);
     assert.equal(corr.autor, 'admin@utn');
     assert.equal(corr.motivo, 'corrección retroactiva antes del cierre');
     assert.ok(corr.fechaHora, 'marca de tiempo del alta');
   } finally {
-    e.close();
+    await e.close();
   }
 });
